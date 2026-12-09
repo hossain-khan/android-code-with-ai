@@ -6,7 +6,7 @@ This document explains the architecture, credentials, and installation requireme
 
 ## 1. Overview
 
-CodeMateX uses [Robin](https://github.com/antongulin/robin) (`v2.10.2`) to provide automated, agentic AI code reviews on incoming pull requests and on-demand slash commands.
+CodeMateX uses [Robin](https://github.com/antongulin/robin) (`v2.13.5`) to provide automated, agentic AI code reviews on incoming pull requests and on-demand slash commands.
 
 * **Trigger Events**:
   * Pull requests (`opened`, `reopened`, `ready_for_review`).
