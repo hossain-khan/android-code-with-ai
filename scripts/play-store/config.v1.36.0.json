@@ -1,0 +1,274 @@
+{
+  "version": "v1.36.0",
+  "app_name": "CodeMateX",
+  "app_icon": "app/src/main/ic_launcher-playstore.png",
+  "output_dir": "project-resources/google-play/generated/v1.36.0",
+  "brand": {
+    "accent": "#8B7CF6",
+    "font_family": "Inter",
+    "font_woff2": "",
+    "google_fonts_css": "https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap",
+    "enable_grain": true
+  },
+  "themes": {
+    "dark": {
+      "bg": "#14121F",
+      "bg_accent": "radial-gradient(circle at 82% 18%, rgba(139,124,246, 0.22), transparent 55%)",
+      "ink": "#F4F2FB",
+      "ink_sub": "rgba(244,242,251,0.76)",
+      "eyebrow_bg": "rgba(139,124,246,0.20)",
+      "eyebrow_ink": "#B8AEFF",
+      "eyebrow_border": "rgba(139,124,246,0.42)",
+      "grain_opacity": "0.04",
+      "bezel_shadow": "0 40px 90px rgba(0,0,0,0.6), 0 12px 28px rgba(0,0,0,0.45)"
+    },
+    "light": {
+      "bg": "#F3F1FA",
+      "bg_accent": "radial-gradient(circle at 85% 12%, rgba(91,80,160,0.10), transparent 48%)",
+      "ink": "#1D1B2B",
+      "ink_sub": "rgba(29,27,43,0.72)",
+      "eyebrow_bg": "rgba(91,80,160,0.12)",
+      "eyebrow_ink": "#5B50A0",
+      "eyebrow_border": "rgba(91,80,160,0.28)",
+      "grain_opacity": "0.04",
+      "bezel_shadow": "0 36px 80px rgba(29,30,34,0.26), 0 10px 24px rgba(29,30,34,0.14)"
+    },
+    "accent_1": {
+      "bg": "#BCC8D9",
+      "bg_accent": "radial-gradient(circle at 18% 12%, rgba(255, 255, 255, 0.32), transparent 52%)",
+      "ink": "#1D1E22",
+      "ink_sub": "rgba(29, 30, 34, 0.78)",
+      "eyebrow_bg": "rgba(29, 30, 34, 0.09)",
+      "eyebrow_ink": "#1D1E22",
+      "eyebrow_border": "rgba(29, 30, 34, 0.18)",
+      "grain_opacity": "0.04",
+      "bezel_shadow": "0 36px 80px rgba(29, 30, 34, 0.26), 0 10px 24px rgba(29, 30, 34, 0.14)"
+    },
+    "accent_2": {
+      "bg": "#D6C9E6",
+      "bg_accent": "radial-gradient(circle at 80% 10%, rgba(255, 255, 255, 0.32), transparent 50%)",
+      "ink": "#1D1E22",
+      "ink_sub": "rgba(29, 30, 34, 0.76)",
+      "eyebrow_bg": "rgba(29, 30, 34, 0.09)",
+      "eyebrow_ink": "#1D1E22",
+      "eyebrow_border": "rgba(29, 30, 34, 0.18)",
+      "grain_opacity": "0.04",
+      "bezel_shadow": "0 36px 80px rgba(29, 30, 34, 0.26), 0 10px 24px rgba(29, 30, 34, 0.14)"
+    },
+    "accent_3": {
+      "bg": "#E4C6D3",
+      "bg_accent": "radial-gradient(circle at 20% 10%, rgba(255, 255, 255, 0.28), transparent 50%)",
+      "ink": "#1D1E22",
+      "ink_sub": "rgba(29, 30, 34, 0.78)",
+      "eyebrow_bg": "rgba(29, 30, 34, 0.09)",
+      "eyebrow_ink": "#1D1E22",
+      "eyebrow_border": "rgba(29, 30, 34, 0.18)",
+      "grain_opacity": "0.04",
+      "bezel_shadow": "0 36px 80px rgba(29, 30, 34, 0.26), 0 10px 24px rgba(29, 30, 34, 0.14)"
+    }
+  },
+  "crop": {
+    "phone": {
+      "top": 0.04,
+      "bottom": 0.02
+    },
+    "tablet": {
+      "top": 0.032,
+      "bottom": 0.024
+    },
+    "tablet_fullscreen": {
+      "top": 0.0,
+      "bottom": 0.0
+    }
+  },
+  "screenshots": {
+    "phone_home": "project-resources/screenshots/v1.18.0-p10pxl/Screenshot_20260902_220954.png",
+    "phone_courses": "project-resources/screenshots/v1.18.0-p10pxl/Screenshot_20260902_215935.png",
+    "phone_chat": "project-resources/screenshots/v1.18.0-p10pxl/Screenshot_20260902_220728.png",
+    "phone_models": "project-resources/screenshots/v1.18.0-p10pxl/Screenshot_20260902_215915.png",
+    "phone_code": "project-resources/screenshots/v1.18.0-p10pxl/Screenshot_20260902_220046.png",
+    "phone_lesson": "project-resources/screenshots/v1.18.0-p10pxl/Screenshot_20260902_220251.png",
+    "tablet_home": "project-resources/screenshots/v1.20.0-pt10/Screenshot_20260905_070634.png",
+    "tablet_lessons": "project-resources/screenshots/v1.20.0-pt10/Screenshot_20260905_065803.png",
+    "tablet_lesson": "project-resources/screenshots/v1.20.0-pt10/Screenshot_20260905_065506.png",
+    "tablet_chat": "project-resources/screenshots/v1.20.0-pt10/Screenshot_20260905_070120.png",
+    "tablet_models": "project-resources/screenshots/v1.20.0-pt10/Screenshot_20260905_070821.png"
+  },
+  "phone_hero": {
+    "layout": "phone_panoramic",
+    "theme": "dark",
+    "eyebrow": "CODEMATEX",
+    "headline": "Your AI tutor, fully offline.",
+    "subtitle": "Learn to code with an LLM that runs on your phone.",
+    "right_eyebrow": "PRIVATE BY DESIGN",
+    "right_headline": "No cloud. No account.",
+    "right_subtitle": "Chats stay on your device, always.",
+    "pills": [
+      "ON-DEVICE AI",
+      "PRIVATE",
+      "FREE"
+    ],
+    "primary_slot": "phone_home",
+    "secondary_slot": "phone_chat"
+  },
+  "phone_slides": [
+    {
+      "filename": "03_chat.png",
+      "theme": "light",
+      "eyebrow": "AI TUTOR",
+      "headline": "Ask. Learn. See code.",
+      "subtitle": "Syntax-highlighted answers, streamed live.",
+      "slot": "phone_chat"
+    },
+    {
+      "filename": "04_courses.png",
+      "theme": "accent_1",
+      "eyebrow": "GUIDED COURSES",
+      "headline": "Learn step by step.",
+      "subtitle": "Kotlin, Go, Rust, Python and more.",
+      "slot": "phone_courses"
+    },
+    {
+      "filename": "05_models.png",
+      "theme": "accent_2",
+      "eyebrow": "OPEN MODELS",
+      "headline": "Pick your own model.",
+      "subtitle": "Gemma, Qwen and Phi, run locally.",
+      "slot": "phone_models"
+    },
+    {
+      "filename": "06_code.png",
+      "theme": "accent_3",
+      "eyebrow": "MADE FOR CODE",
+      "headline": "Code that reads well.",
+      "subtitle": "Themes, line numbers, one-tap copy.",
+      "slot": "phone_code"
+    }
+  ],
+  "tablet_slides": [
+    {
+      "filename": "01_tablet_hero.png",
+      "theme": "dark",
+      "eyebrow": "CODEMATEX",
+      "headline": "Your offline AI tutor.",
+      "subtitle": "Built for tablets with adaptive layouts.",
+      "slot": "tablet_home",
+      "crop_mode": "tablet"
+    },
+    {
+      "filename": "02_tablet_courses.png",
+      "theme": "light",
+      "eyebrow": "GUIDED COURSES",
+      "headline": "Structured lessons.",
+      "subtitle": "Chapters, progress and quick checks.",
+      "slot": "tablet_lessons",
+      "crop_mode": "tablet"
+    },
+    {
+      "filename": "03_tablet_lesson.png",
+      "theme": "accent_1",
+      "eyebrow": "INTERACTIVE",
+      "headline": "Read, quiz, repeat.",
+      "subtitle": "Ask the tutor about any lesson.",
+      "slot": "tablet_lesson",
+      "crop_mode": "tablet"
+    },
+    {
+      "filename": "04_tablet_chat.png",
+      "theme": "accent_2",
+      "eyebrow": "LIVE TELEMETRY",
+      "headline": "Chat with speed stats.",
+      "subtitle": "Watch tokens per second in real time.",
+      "slot": "tablet_chat",
+      "crop_mode": "tablet"
+    },
+    {
+      "filename": "05_tablet_models.png",
+      "theme": "accent_3",
+      "eyebrow": "LOCAL MODELS",
+      "headline": "Run models on-device.",
+      "subtitle": "Download once, learn anywhere.",
+      "slot": "tablet_models",
+      "crop_mode": "tablet"
+    }
+  ],
+  "feature_graphic_variants": [
+    {
+      "filename": "feature-graphic-single-tablet.png",
+      "layout": "single_tablet",
+      "eyebrow": "ANDROID AI TUTOR",
+      "title": "CodeMateX",
+      "subtitle": "On-device AI coding tutor. Private and offline.",
+      "pills": [
+        "ON-DEVICE",
+        "PRIVATE",
+        "FREE"
+      ],
+      "slot": "tablet_home",
+      "crop_mode": "tablet"
+    },
+    {
+      "filename": "feature-graphic-three-phone-fan.png",
+      "layout": "three_phone_fan",
+      "eyebrow": "ANDROID AI TUTOR",
+      "title": "CodeMateX",
+      "subtitle": "On-device AI coding tutor. Private and offline.",
+      "pills": [
+        "ON-DEVICE",
+        "PRIVATE",
+        "FREE"
+      ],
+      "slots": [
+        "phone_courses",
+        "phone_home",
+        "phone_chat"
+      ],
+      "crop_mode": "phone"
+    },
+    {
+      "filename": "feature-graphic-two-phone-staggered.png",
+      "layout": "two_phone_staggered",
+      "eyebrow": "ANDROID AI TUTOR",
+      "title": "CodeMateX",
+      "subtitle": "On-device AI coding tutor. Private and offline.",
+      "pills": [
+        "ON-DEVICE",
+        "PRIVATE",
+        "FREE"
+      ],
+      "slots": [
+        "phone_home",
+        "phone_chat"
+      ],
+      "crop_mode": "phone"
+    },
+    {
+      "filename": "feature-graphic-centered-spotlight.png",
+      "layout": "centered_spotlight",
+      "eyebrow": "ANDROID AI TUTOR",
+      "title": "CodeMateX",
+      "subtitle": "On-device AI coding tutor. Private and offline.",
+      "pills": [
+        "ON-DEVICE",
+        "PRIVATE",
+        "FREE"
+      ]
+    }
+  ],
+  "readme_banner": {
+    "output_path_dark": "project-resources/banner/readme-banner-dark.png",
+    "output_path_light": "project-resources/banner/readme-banner-light.png",
+    "eyebrow": "ANDROID AI TUTOR",
+    "title": "CodeMateX",
+    "subtitle": "On-device AI coding tutor. Private and offline.",
+    "pills": [
+      "ANDROID",
+      "COMPOSE",
+      "OPEN SOURCE"
+    ],
+    "primary_slot": "tablet_home",
+    "secondary_slot": "tablet_chat",
+    "phone_slot": "phone_home",
+    "tablet_crop_mode": "tablet"
+  }
+}
