@@ -7,6 +7,11 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import timber.log.Timber
 import java.io.File
 
@@ -17,6 +22,13 @@ import java.io.File
  * tests to supply an in-memory fake instead of touching the Android file system.
  */
 interface ModelFileStorage {
+    /**
+     * Migrates legacy external model files into the active storage directory if needed.
+     *
+     * Runs off the main thread and is safe to call repeatedly.
+     */
+    suspend fun ensureMigrated() {}
+
     /**
      * Returns the directory where models are stored.
      */
@@ -52,6 +64,8 @@ class ModelFileStorageImpl internal constructor(
     private val internalFilesDir: File,
     private val externalFilesDir: File?,
     private val storageLocation: ModelStorageLocation,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val renameFile: (File, File) -> Boolean = { src, dst -> src.renameTo(dst) },
 ) : ModelFileStorage {
     @Inject
     constructor(
@@ -75,26 +89,41 @@ class ModelFileStorageImpl internal constructor(
 
     private val modelsDir: File = File(primaryBaseDir, MODELS_DIR_NAME)
 
-    private val legacyExternalModelsDir: File? =
-        if (storageLocation == ModelStorageLocation.INTERNAL) {
-            externalFilesDir?.let { File(it, MODELS_DIR_NAME) }
-        } else {
-            null
+    // Alternate location checked on read fallback:
+    // - INTERNAL checks legacy externalFilesDir/models before migration completes.
+    // - EXTERNAL checks internalFilesDir/models in case an OTA moved Build.ID away from CP4A/CD1A.
+    private val alternateModelsDir: File? =
+        when (storageLocation) {
+            ModelStorageLocation.INTERNAL -> {
+                externalFilesDir?.let { File(it, MODELS_DIR_NAME) }
+            }
+
+            ModelStorageLocation.EXTERNAL -> {
+                if (externalFilesDir != null) File(internalFilesDir, MODELS_DIR_NAME) else null
+            }
         }
 
-    init {
-        if (storageLocation == ModelStorageLocation.INTERNAL) {
-            migrateLegacyExternalModels()
+    private val migrationMutex = Mutex()
+
+    @Volatile
+    private var hasMigrated = false
+
+    override suspend fun ensureMigrated() {
+        if (storageLocation != ModelStorageLocation.INTERNAL || hasMigrated) return
+        migrationMutex.withLock {
+            if (hasMigrated) return
+            withContext(ioDispatcher) {
+                migrateLegacyExternalModels()
+            }
+            hasMigrated = true
         }
     }
 
     override fun getModelsDir(): File = modelsDir
 
     override fun getAvailableStorageBytes(): Long {
-        if (!modelsDir.exists()) {
-            modelsDir.mkdirs()
-        }
-        return modelsDir.usableSpace.takeIf { it > 0 }
+        val existingAncestor = generateSequence(modelsDir) { it.parentFile }.firstOrNull { it.exists() }
+        return existingAncestor?.usableSpace?.takeIf { it > 0 }
             ?: primaryBaseDir.usableSpace
     }
 
@@ -112,14 +141,14 @@ class ModelFileStorageImpl internal constructor(
             return primaryFile.absolutePath
         }
 
-        // Fallback: if a complete file still sits in the legacy external directory
-        // (e.g. migration could not move it due to tight free space), read from there
-        // rather than forcing a multi-GB re-download.
-        val legacyDir = legacyExternalModelsDir
-        if (legacyDir != null) {
-            val legacyFile = File(legacyDir, "$normalizedName/$modelFile")
-            if (legacyFile.exists() && !isTempDownloadFile(legacyFile.name)) {
-                return legacyFile.absolutePath
+        // Fallback: if a complete file exists in the alternate location (either legacy external
+        // before migration finishes, or internal after an OTA changes Build.ID), read from
+        // there rather than forcing a multi-GB re-download.
+        val alternateDir = alternateModelsDir
+        if (alternateDir != null) {
+            val alternateFile = File(alternateDir, "$normalizedName/$modelFile")
+            if (alternateFile.exists() && !isTempDownloadFile(alternateFile.name)) {
+                return alternateFile.absolutePath
             }
         }
 
@@ -127,7 +156,7 @@ class ModelFileStorageImpl internal constructor(
     }
 
     private fun migrateLegacyExternalModels() {
-        val legacyDir = legacyExternalModelsDir ?: return
+        val legacyDir = alternateModelsDir ?: return
         if (!legacyDir.exists() || !legacyDir.isDirectory) return
 
         val filesToMigrate =
@@ -153,31 +182,37 @@ class ModelFileStorageImpl internal constructor(
                 continue
             }
 
+            val stagingFile = File(targetFile.parentFile, "${targetFile.name}$TEMP_DOWNLOAD_SUFFIX")
+            var moved = false
             try {
                 targetFile.parentFile?.mkdirs()
-                if (sourceFile.renameTo(targetFile)) {
+                if (renameFile(sourceFile, targetFile)) {
+                    moved = true
                     Timber.d("Migrated model file via rename: %s", relativePath)
                     continue
                 }
 
                 // Cross-filesystem move (external -> internal): copy to staging temp file first,
                 // verify exact byte size, rename atomically, then remove the legacy file.
-                val stagingFile = File(targetFile.parentFile, "${targetFile.name}$TEMP_DOWNLOAD_SUFFIX")
                 sourceFile.inputStream().use { input ->
                     stagingFile.outputStream().use { output ->
                         input.copyTo(output, bufferSize = COPY_BUFFER_SIZE)
                     }
                 }
-                if (stagingFile.length() == sourceFile.length() && stagingFile.renameTo(targetFile)) {
+                if (stagingFile.length() == sourceFile.length() && renameFile(stagingFile, targetFile)) {
+                    moved = true
                     sourceFile.delete()
                     Timber.d("Migrated model file via copy: %s", relativePath)
                 } else {
-                    stagingFile.delete()
                     Timber.w("Model migration verification failed for %s; keeping legacy file", relativePath)
                 }
             } catch (e: Exception) {
                 // Never delete the source file if migration fails (e.g. out of space).
                 Timber.w(e, "Failed to migrate model file %s; keeping legacy file", relativePath)
+            } finally {
+                if (!moved && stagingFile.exists()) {
+                    stagingFile.delete()
+                }
             }
         }
 

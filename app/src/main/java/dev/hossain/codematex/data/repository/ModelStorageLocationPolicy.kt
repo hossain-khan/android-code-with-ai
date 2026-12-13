@@ -14,9 +14,13 @@ enum class ModelStorageLocation {
 /**
  * Determines whether downloaded models should live in internal or external app storage.
  *
- * On Pixel 10/11 (Tensor G5/G6) devices running affected builds (`CP4A`, `CD1A`), loading
- * model buffers larger than 2 GiB from app-specific external storage can fail due to FUSE
- * filesystem limitations. Using internal storage avoids FUSE on those devices.
+ * Exact resolution rules:
+ * - `buildId` starting with `"CD1A"` + `model` starting with `"Pixel 11"` (regardless of SoC) -> [ModelStorageLocation.INTERNAL]
+ * - `buildId` starting with `"CP4A"` + `socModel` containing `"Tensor G5"` or `"Tensor G6"` -> [ModelStorageLocation.INTERNAL]
+ * - All other `(buildId, socModel, model)` combinations (including `null` or blank `buildId`) -> [ModelStorageLocation.EXTERNAL]
+ *
+ * Using internal storage on those affected Pixel 10/11 builds avoids FUSE filesystem load failures
+ * for model buffers larger than 2 GiB.
  *
  * All inputs are injected as plain strings so this policy can be unit-tested on the JVM
  * without depending on `android.os.Build`.

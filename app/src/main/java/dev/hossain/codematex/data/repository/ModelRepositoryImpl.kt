@@ -57,6 +57,7 @@ class ModelRepositoryImpl(
             selectionStore.selectedModelIdFlow,
             storageChanges,
         ) { workInfoLists, savedSelectedId, storageVersion ->
+            fileStorage.ensureMigrated()
             val hasTerminalWorkState =
                 workInfoLists.any { workInfos ->
                     workInfos.any { it.state.isFinished }
