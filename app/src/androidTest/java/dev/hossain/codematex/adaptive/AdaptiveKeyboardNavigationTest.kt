@@ -44,9 +44,11 @@ import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import com.google.common.truth.Truth.assertThat
 import dev.hossain.codematex.ui.component.accessibleFocusOutline
 import dev.hossain.codematex.ui.component.clearFocusOnEscape
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -60,6 +62,11 @@ import org.junit.runner.RunWith
 class AdaptiveKeyboardNavigationTest {
     @get:Rule
     val composeTestRule = createAndroidComposeRule<ComponentActivity>()
+
+    @Before
+    fun exitTouchMode() {
+        InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
+    }
 
     @Test
     fun givenInteractiveButtons_whenTabKeyIsPressed_thenFocusMovesToNextElement() {
@@ -188,7 +195,8 @@ class AdaptiveKeyboardNavigationTest {
             }
         }
 
-        // Focus the text field
+        // Focus the text field via touch click (matches real touch-to-type + Escape dismissal)
+        InstrumentationRegistry.getInstrumentation().setInTouchMode(true)
         composeTestRule.onNodeWithTag(inputTag).performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag(inputTag).assertIsFocused()
