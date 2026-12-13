@@ -21,6 +21,7 @@ class FakeLlmEngineFactory : LlmEngineFactory {
         private set
     var onCreateSession: (suspend () -> Unit)? = null
     var afterCreateSession: (suspend (LlmEngineSession) -> Unit)? = null
+    var onFallbackSession: (suspend () -> Unit)? = null
 
     fun addSession(session: LlmEngineSession) {
         sessions.add(session)
@@ -63,6 +64,7 @@ class FakeLlmEngineFactory : LlmEngineFactory {
         systemInstruction: String?,
         config: ModelConfig,
     ): LlmEngineSession {
+        onFallbackSession?.invoke()
         fallbackSessionRequests.add(failedBackend)
         val fallbackBackend =
             when (failedBackend) {

@@ -623,6 +623,8 @@ class LlmEngineImplTest {
             assertThat(result.exceptionOrNull()).hasMessageThat().isEqualTo("Native conversation allocation failed")
             // The old conversation was safely closed
             assertThat(fakeConversation.closed).isTrue()
+            // No conversation is attached, so no token count may be reported for the closed one.
+            assertThat(engine.currentTokenCount()).isNull()
 
             // Clear the fake's cancelled flag so the assertion below proves stop() does not call cancelProcess() when no live conversation exists.
             fakeConversation.cancelled = false
@@ -2037,6 +2039,35 @@ class LlmEngineImplTest {
 
             fakeConversation.tokenCountToThrow = IllegalStateException("still streaming")
             assertThat(engine.currentTokenCount()).isEqualTo(64)
+        }
+
+    @Test
+    fun `failed fallback clears the previous token count`() =
+        runEngineTest {
+            val gpuEngine = FakeInferenceEngine()
+            val gpuConversation = FakeInferenceConversation().apply { tokenCountValue = 300 }
+            factory.addSession(factory.createFakeSession(gpuEngine, gpuConversation, LlmEngine.Backend.GPU))
+            engine.initialize(modelPath = "/data/model.bin", backend = LlmEngine.Backend.GPU)
+            assertThat(engine.currentTokenCount()).isEqualTo(300)
+
+            // The fallback request fails, so no session is attached afterwards.
+            factory.onFallbackSession = { throw IllegalStateException("fallback failed") }
+            val job =
+                launch {
+                    try {
+                        engine.runInference("Hello") { _, _ -> }
+                    } catch (_: Throwable) {
+                        // Expected failure path under test.
+                    }
+                }
+            gpuConversation.sentMessages.single().callback.onError(
+                com.google.ai.edge.litertlm
+                    .LiteRtLmJniException("GPU failed"),
+            )
+            job.join()
+
+            assertThat(engine.currentTokenCount()).isNull()
+            assertThat(engine.maxContextTokens()).isNull()
         }
 
     private fun textMessage(text: String): Message {

@@ -92,8 +92,14 @@ class LlmEngineImpl(
             return lastKnownTokenCount
         }
         return try {
-            // A failed read must not erase a previously successful value.
-            readTokenCountLocked() ?: lastKnownTokenCount
+            // Re-check after acquiring the lock: cancellation can be signalled while this caller
+            // was waiting for the mutex, and the conversation may still be unwinding.
+            if (isConversationCancelled) {
+                lastKnownTokenCount
+            } else {
+                // A failed read must not erase a previously successful value.
+                readTokenCountLocked() ?: lastKnownTokenCount
+            }
         } finally {
             engineMutex.unlock()
         }
@@ -264,6 +270,8 @@ class LlmEngineImpl(
         engine = null
         conversation = null
         activeBackend = null
+        // The attached conversation is gone; its count must not survive a failed fallback.
+        lastKnownTokenCount = null
         closeQuietly(conversationToClose)
         closeQuietly(engineToClose)
 
@@ -280,12 +288,11 @@ class LlmEngineImpl(
             activeBackend = session.backend
             // The fallback engine is created with the currently configured limit.
             currentMaxTokens = currentConfig.maxTokens
-            // Fallback session starts with an empty context; history is re-seeded by the caller.
-            lastKnownTokenCount = null
         } catch (e: Throwable) {
             engine = null
             conversation = null
             activeBackend = null
+            lastKnownTokenCount = null
             throw e
         }
     }
@@ -393,11 +400,12 @@ class LlmEngineImpl(
         // catches Exception) cannot leave a dangling reference. If recreation subsequently throws,
         // the conversation remains null and will be recreated on the next request.
         conversation = null
+        // Detaching the old conversation invalidates its count. Clear it before closing and before
+        // recreating so a failed recreation cannot leave a stale value behind.
+        lastKnownTokenCount = null
         closeQuietly(oldConversation)
         conversation = createConversationLocked(systemInstruction, config)
         isConversationCancelled = false
-        // The new conversation starts empty, but only a successful read should publish a value.
-        lastKnownTokenCount = null
     }
 
     /**
