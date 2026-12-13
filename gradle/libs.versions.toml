@@ -52,8 +52,8 @@ androidxWork = "2.12.0"
 # https://github.com/google-ai-edge/LiteRT-LM/releases
 # https://developers.google.com/edge/litert-lm/android
 # https://maven.google.com/web/index.html#com.google.ai.edge.litertlm:litertlm-android
-# Held at 0.19.1: 0.20.0/0.20.1 ship Java 25 (class file v69) bytecode, incompatible with JDK 21/23
-litertlm = "0.19.1"
+# Note: 0.20.0+ ships Java 25 (class file v69) bytecode and requires JDK 25 for Gradle/JVM tests
+litertlm = "0.20.1"
 
 # https://github.com/mikepenz/multiplatform-markdown-renderer
 markdownRenderer = "0.46.0"
