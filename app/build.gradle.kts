@@ -259,6 +259,11 @@ dependencies {
 
     // On-device LLM inference
     implementation(libs.litertlm)
+    constraints {
+        implementation(libs.androidx.fragment) {
+            because("Upgrade transitive fragment 1.1.0 pulled by play-services-basement/litertlm to resolve Play Console SDK warning (#568)")
+        }
+    }
 
     // Room persistence
     implementation(libs.room.runtime)
