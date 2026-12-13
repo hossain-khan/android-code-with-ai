@@ -2,6 +2,7 @@ package dev.hossain.codematex.ui.screens.debug.hardware
 
 import com.google.common.truth.Truth.assertThat
 import com.slack.circuit.subcircuit.test.test
+import dev.hossain.codematex.data.repository.FakeModelFileStorage
 import dev.hossain.codematex.system.FakeDeviceMemoryProvider
 import dev.hossain.codematex.system.HardwareEligibility
 import dev.hossain.codematex.system.HardwareEligibilityChecker
@@ -31,6 +32,7 @@ class HardwareDiagnosticsSubPresenterTest {
         FakeDeviceMemoryProvider().apply {
             returnedTotalBytes = 8L * 1024 * 1024 * 1024
         }
+    private val fakeModelFileStorage = FakeModelFileStorage()
 
     @Test
     fun `presenter emits eligible state when hardware passes baseline`() =
@@ -41,6 +43,7 @@ class HardwareDiagnosticsSubPresenterTest {
                     hardwareEligibilityChecker = eligibleChecker,
                     deviceMemoryProvider = fakeDeviceMemoryProvider,
                     debugMemoryProvider = fakeMemoryProvider,
+                    modelFileStorage = fakeModelFileStorage,
                     isDevMode = { false },
                 )
 
@@ -49,6 +52,7 @@ class HardwareDiagnosticsSubPresenterTest {
                 assertThat(state.eligibility).isEqualTo(HardwareEligibility.Eligible)
                 assertThat(state.isDevMode).isFalse()
                 assertThat(state.runtimeSpecs["Active Backend"]).isEqualTo("GPU")
+                assertThat(state.runtimeSpecs["Model Storage"]).isEqualTo(fakeModelFileStorage.getModelsDir().absolutePath)
                 assertThat(state.deviceInfo).isNotEmpty()
             }
         }
@@ -62,6 +66,7 @@ class HardwareDiagnosticsSubPresenterTest {
                     hardwareEligibilityChecker = ineligibleChecker,
                     deviceMemoryProvider = fakeDeviceMemoryProvider,
                     debugMemoryProvider = fakeMemoryProvider,
+                    modelFileStorage = fakeModelFileStorage,
                     isDevMode = { true },
                 )
 
