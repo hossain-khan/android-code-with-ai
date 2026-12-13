@@ -125,6 +125,7 @@ androidx-ui-text-google-fonts = { group = "androidx.compose.ui", name = "ui-text
 
 # WorkManager - https://developer.android.com/topic/libraries/architecture/workmanager
 androidx-work = { group = "androidx.work", name = "work-runtime-ktx", version.ref = "androidxWork" }
+androidx-work-testing = { group = "androidx.work", name = "work-testing", version.ref = "androidxWork" }
 
 # On-device LLM inference - https://developers.google.com/edge/litert-lm/android | https://github.com/google-ai-edge/LiteRT-LM/releases
 litertlm = { group = "com.google.ai.edge.litertlm", name = "litertlm-android", version.ref = "litertlm" }

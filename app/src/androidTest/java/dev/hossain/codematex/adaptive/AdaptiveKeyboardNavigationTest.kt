@@ -48,6 +48,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.google.common.truth.Truth.assertThat
 import dev.hossain.codematex.ui.component.accessibleFocusOutline
 import dev.hossain.codematex.ui.component.clearFocusOnEscape
+import org.junit.After
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -65,6 +66,11 @@ class AdaptiveKeyboardNavigationTest {
 
     @Before
     fun exitTouchMode() {
+        InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
+    }
+
+    @After
+    fun restoreNonTouchMode() {
         InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
     }
 
@@ -195,7 +201,7 @@ class AdaptiveKeyboardNavigationTest {
             }
         }
 
-        // Focus the text field via touch click (matches real touch-to-type + Escape dismissal)
+        // Flip touch mode so focusManager.clearFocus() leaves no node focused
         InstrumentationRegistry.getInstrumentation().setInTouchMode(true)
         composeTestRule.onNodeWithTag(inputTag).performClick()
         composeTestRule.waitForIdle()

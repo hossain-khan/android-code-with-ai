@@ -1,5 +1,6 @@
 name: Android GMD Instrumentation Tests
 
+# Intentionally post-merge on `main` (plus manual dispatch) to keep PR checks fast.
 on:
   push:
     branches: [ "main" ]
@@ -12,6 +13,10 @@ on:
       - 'gradlew'
       - '.github/workflows/android-gmd-tests.yml'
   workflow_dispatch:
+
+concurrency:
+  group: gmd-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   gmd-android-test:
@@ -44,7 +49,7 @@ jobs:
 
       - name: Upload GMD test report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: gmd-test-report-pixel6Api35
           path: app/build/reports/androidTests/managedDevice/debug/pixel6Api35/
