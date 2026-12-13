@@ -83,19 +83,23 @@ class LlmEngineImpl(
     override fun getActiveBackend(): LlmEngine.Backend? = activeBackend
 
     override fun currentTokenCount(): Int? {
+        // A cancelled conversation may still be unwinding native streaming; reading it now would
+        // violate the "no reads mid-stream" contract. Serve the cached value until it is recreated.
+        if (isConversationCancelled) return lastKnownTokenCount
         if (!engineMutex.tryLock()) {
             // Another operation owns the lock (streaming, reset, or cleanup); never block a UI
             // caller and never read native state that cleanup may be freeing right now.
             return lastKnownTokenCount
         }
         return try {
-            readTokenCountLocked()
+            // A failed read must not erase a previously successful value.
+            readTokenCountLocked() ?: lastKnownTokenCount
         } finally {
             engineMutex.unlock()
         }
     }
 
-    override fun maxContextTokens(): Int? = currentMaxTokens
+    override fun maxContextTokens(): Int? = currentMaxTokens.takeIf { engine != null }
 
     override fun isInitialized(): Boolean = engine != null
 
@@ -126,7 +130,8 @@ class LlmEngineImpl(
             Timber.d("LlmEngineImpl [IN_MEMORY_REUSE]: Reusing already loaded in-memory engine for modelPath=$modelPath")
             currentSystemInstruction = systemInstruction
             currentConfig = config
-            currentMaxTokens = config.maxTokens
+            // The engine was already created with its original maxNumTokens. Reusing it does not
+            // resize the native context, so keep reporting the original limit.
             resetConversationLocked(systemInstruction, config)
             return@withLock
         }
@@ -166,6 +171,8 @@ class LlmEngineImpl(
             engine = session.engine
             conversation = session.conversation
             activeBackend = session.backend
+            currentMaxTokens = config.maxTokens
+            lastKnownTokenCount = null
             Timber.d(
                 "LlmEngineImpl [INIT_COMPLETE]: Successfully initialized model '%s' with activeBackend=%s",
                 modelPath,
@@ -194,7 +201,9 @@ class LlmEngineImpl(
 
         try {
             executeInference(input, onToken)
-            lastKnownTokenCount = readTokenCountLocked()
+            // Side effect only: a transient failure must not clear the last known value.
+            readTokenCountLocked()
+            return@withLock
         } catch (e: CancellationException) {
             isConversationCancelled = true
             Timber.d("LlmEngineImpl: Inference was cancelled by user")
@@ -269,8 +278,10 @@ class LlmEngineImpl(
             engine = session.engine
             conversation = session.conversation
             activeBackend = session.backend
+            // The fallback engine is created with the currently configured limit.
+            currentMaxTokens = currentConfig.maxTokens
             // Fallback session starts with an empty context; history is re-seeded by the caller.
-            lastKnownTokenCount = 0
+            lastKnownTokenCount = null
         } catch (e: Throwable) {
             engine = null
             conversation = null
@@ -385,8 +396,8 @@ class LlmEngineImpl(
         closeQuietly(oldConversation)
         conversation = createConversationLocked(systemInstruction, config)
         isConversationCancelled = false
-        // A fresh conversation starts with an empty context.
-        lastKnownTokenCount = 0
+        // The new conversation starts empty, but only a successful read should publish a value.
+        lastKnownTokenCount = null
     }
 
     /**
@@ -438,7 +449,8 @@ class LlmEngineImpl(
             while (true) {
                 try {
                     executeRestoreHistory(priorMessages)
-                    lastKnownTokenCount = readTokenCountLocked()
+                    // Side effect only: a transient failure must not clear the last known value.
+                    readTokenCountLocked()
                     return@withLock
                 } catch (e: CancellationException) {
                     throw e

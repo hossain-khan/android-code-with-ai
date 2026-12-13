@@ -1879,6 +1879,166 @@ class LlmEngineImplTest {
             assertThat(engine.maxContextTokens()).isNull()
         }
 
+    @Test
+    fun `transient token count failure preserves the last known value`() =
+        runTest {
+            val testFactory = FakeLlmEngineFactory()
+            val testEngine = LlmEngineImpl(testFactory, StandardTestDispatcher(testScheduler))
+            val fakeEngine = FakeInferenceEngine()
+            val fakeConversation = FakeInferenceConversation().apply { tokenCountValue = 200 }
+            testFactory.addSession(testFactory.createFakeSession(fakeEngine, fakeConversation, LlmEngine.Backend.CPU))
+            testEngine.initialize(modelPath = "/models/model.bin", backend = LlmEngine.Backend.CPU)
+
+            // First turn succeeds and caches 200.
+            val firstTurn = launch { testEngine.runInference("one") { _, _ -> } }
+            runCurrent()
+            fakeConversation.sentMessages
+                .single()
+                .callback
+                .onDone()
+            advanceUntilIdle()
+            firstTurn.join()
+            assertThat(testEngine.currentTokenCount()).isEqualTo(200)
+
+            // Second turn fails to read the native count; the cached value must survive.
+            fakeConversation.tokenCountToThrow = IllegalStateException("jni failure")
+            val secondTurn = launch { testEngine.runInference("two") { _, _ -> } }
+            runCurrent()
+            assertThat(testEngine.currentTokenCount()).isEqualTo(200)
+
+            fakeConversation.sentMessages
+                .last()
+                .callback
+                .onDone()
+            advanceUntilIdle()
+            secondTurn.join()
+            assertThat(testEngine.currentTokenCount()).isEqualTo(200)
+        }
+
+    @Test
+    fun `restoreHistory refreshes the token count from the seeded conversation`() =
+        runEngineTest {
+            val fakeEngine = FakeInferenceEngine()
+            val fakeConversation = FakeInferenceConversation()
+            factory.addSession(factory.createFakeSession(fakeEngine, fakeConversation, LlmEngine.Backend.CPU))
+            engine.initialize(modelPath = "/models/model.bin", backend = LlmEngine.Backend.CPU)
+
+            val restoreJob =
+                launch {
+                    engine.restoreHistory(
+                        listOf(ChatMessage.User("hi")),
+                    )
+                }
+            fakeConversation.tokenCountValue = 96
+            fakeConversation.sentMessages
+                .single()
+                .callback
+                .onDone()
+            restoreJob.join()
+
+            assertThat(engine.currentTokenCount()).isEqualTo(96)
+        }
+
+    @Test
+    fun `failed initialization leaves no reported context limit`() =
+        runEngineTest {
+            val fakeEngine = FakeInferenceEngine()
+            factory.addSession(factory.createFakeSession(fakeEngine, FakeInferenceConversation(), LlmEngine.Backend.CPU))
+            factory.onCreateSession = { throw IllegalStateException("engine creation failed") }
+
+            val failure =
+                runCatching {
+                    engine.initialize(
+                        modelPath = "/models/model.bin",
+                        backend = LlmEngine.Backend.CPU,
+                        config = ModelConfig(maxTokens = 4096),
+                    )
+                }
+
+            assertThat(failure.isFailure).isTrue()
+            assertThat(engine.maxContextTokens()).isNull()
+            assertThat(engine.currentTokenCount()).isNull()
+        }
+
+    @Test
+    fun `engine reuse keeps the original native context limit`() =
+        runEngineTest {
+            val fakeEngine = FakeInferenceEngine()
+            val fakeConversation = FakeInferenceConversation()
+            factory.addSession(factory.createFakeSession(fakeEngine, fakeConversation, LlmEngine.Backend.CPU))
+
+            engine.initialize(
+                modelPath = "/models/model.bin",
+                backend = LlmEngine.Backend.CPU,
+                config = ModelConfig(maxTokens = 128),
+            )
+            // Reusing the native engine does not resize its context window.
+            engine.initialize(
+                modelPath = "/models/model.bin",
+                backend = LlmEngine.Backend.CPU,
+                config = ModelConfig(maxTokens = 256),
+            )
+
+            assertThat(engine.maxContextTokens()).isEqualTo(128)
+        }
+
+    @Test
+    fun `fallback engine reports the configured context limit`() =
+        runEngineTest {
+            val gpuEngine = FakeInferenceEngine()
+            val gpuConversation = FakeInferenceConversation()
+            val cpuEngine = FakeInferenceEngine()
+            val cpuConversation = FakeInferenceConversation()
+            factory.addSession(factory.createFakeSession(gpuEngine, gpuConversation, LlmEngine.Backend.GPU))
+            factory.addSession(factory.createFakeSession(cpuEngine, cpuConversation, LlmEngine.Backend.CPU))
+
+            engine.initialize(
+                modelPath = "/data/model.bin",
+                backend = LlmEngine.Backend.GPU,
+                config = ModelConfig(maxTokens = 2048),
+            )
+            engine.resetConversation(config = ModelConfig(maxTokens = 4096))
+            // resetConversation replaces the conversation; drive the newly active one.
+            val activeConversation = gpuEngine.createdConversations.last()
+
+            val job =
+                launch {
+                    try {
+                        engine.runInference("Hello") { _, _ -> }
+                    } catch (_: BackendFailureException) {
+                        // Expected: the failed GPU session is replaced by a CPU session.
+                    }
+                }
+            activeConversation.sentMessages.single().callback.onError(
+                com.google.ai.edge.litertlm
+                    .LiteRtLmJniException("GPU failed"),
+            )
+            job.join()
+
+            assertThat(engine.getActiveBackend()).isEqualTo(LlmEngine.Backend.CPU)
+            assertThat(engine.maxContextTokens()).isEqualTo(4096)
+        }
+
+    @Test
+    fun `cancelled conversation serves cached count instead of reading native state`() =
+        runEngineTest {
+            val fakeEngine = FakeInferenceEngine()
+            val fakeConversation = FakeInferenceConversation().apply { tokenCountValue = 64 }
+            factory.addSession(factory.createFakeSession(fakeEngine, fakeConversation, LlmEngine.Backend.CPU))
+            engine.initialize(modelPath = "/models/model.bin", backend = LlmEngine.Backend.CPU)
+            assertThat(engine.currentTokenCount()).isEqualTo(64)
+
+            // Cancel an in-flight turn. The native side may still be unwinding, so the next read
+            // must serve the cache instead of touching the conversation.
+            val job = launch { engine.runInference("question") { _, _ -> } }
+            job.cancel()
+            job.join()
+            assertThat(engine.needsHistoryRestoration()).isTrue()
+
+            fakeConversation.tokenCountToThrow = IllegalStateException("still streaming")
+            assertThat(engine.currentTokenCount()).isEqualTo(64)
+        }
+
     private fun textMessage(text: String): Message {
         val content =
             Content

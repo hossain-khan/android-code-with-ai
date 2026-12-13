@@ -122,6 +122,9 @@ class DefaultInferenceConversation internal constructor(
     private val stateLock = Any()
     private var isClosed = false
 
+    /** Guards against log spam when a caller polls the count while the runtime keeps failing. */
+    private var hasLoggedTokenCountFailure = false
+
     constructor(conversation: Conversation) : this(
         sendAction = { input, callback -> conversation.sendMessageAsync(input, callback) },
         cancelAction = { conversation.cancelProcess() },
@@ -147,18 +150,31 @@ class DefaultInferenceConversation internal constructor(
     }
 
     override fun getTokenCount(): Int {
-        if (isClosed) return TOKEN_COUNT_UNAVAILABLE
-        return try {
-            val count = tokenCountAction()
-            // The native runtime reports 0 before any turn and never a negative value; treat
-            // anything else as unavailable so callers can distinguish "unknown" from "empty".
-            if (count >= 0) count else TOKEN_COUNT_UNAVAILABLE
-        } catch (e: com.google.ai.edge.litertlm.LiteRtLmJniException) {
-            Timber.w(e, "InferenceEngine: Native token count unavailable (JNI exception)")
-            TOKEN_COUNT_UNAVAILABLE
-        } catch (e: Exception) {
-            Timber.w(e, "InferenceEngine: Native token count unavailable")
-            TOKEN_COUNT_UNAVAILABLE
+        // Serialize the closed check and the native read on the same lock that guards close().
+        // A native read after close() would be a use-after-free, and try-catch cannot protect
+        // against that.
+        synchronized(stateLock) {
+            if (isClosed) return TOKEN_COUNT_UNAVAILABLE
+            return try {
+                val count = tokenCountAction()
+                // The native runtime reports 0 before any turn and never a negative value; treat
+                // anything else as unavailable so callers can distinguish "unknown" from "empty".
+                if (count >= 0) {
+                    hasLoggedTokenCountFailure = false
+                    count
+                } else {
+                    TOKEN_COUNT_UNAVAILABLE
+                }
+            } catch (e: Exception) {
+                // Polled by telemetry, so log the first failure per conversation and stay quiet after.
+                if (hasLoggedTokenCountFailure) {
+                    Timber.d(e, "InferenceEngine: Native token count still unavailable")
+                } else {
+                    hasLoggedTokenCountFailure = true
+                    Timber.w(e, "InferenceEngine: Native token count unavailable")
+                }
+                TOKEN_COUNT_UNAVAILABLE
+            }
         }
     }
 
