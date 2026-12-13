@@ -219,6 +219,106 @@ class ModelFileStorageImplTest {
         }
 
     @Test
+    fun `ensureMigrated preserves legacy copy when target exists with same size`() =
+        runTest {
+            val internalDir = tempFolder.newFolder("internal")
+            val externalDir = tempFolder.newFolder("external")
+
+            val normalizedId = "litert-community_gemma-4-E2B-it"
+            val legacyFile =
+                File(externalDir, "models/$normalizedId/gemma-4-E2B-it.litertlm").apply {
+                    parentFile?.mkdirs()
+                    writeText("same-size-aaaa")
+                }
+            val targetFile =
+                File(internalDir, "models/$normalizedId/gemma-4-E2B-it.litertlm").apply {
+                    parentFile?.mkdirs()
+                    writeText("same-size-bbbb")
+                }
+
+            val storage =
+                ModelFileStorageImpl(
+                    internalFilesDir = internalDir,
+                    externalFilesDir = externalDir,
+                    storageLocation = ModelStorageLocation.INTERNAL,
+                    ioDispatcher = StandardTestDispatcher(testScheduler),
+                )
+
+            assertThat(storage.ensureMigrated()).isFalse()
+            assertThat(targetFile.readText()).isEqualTo("same-size-bbbb")
+            assertThat(legacyFile.exists()).isTrue()
+            assertThat(legacyFile.readText()).isEqualTo("same-size-aaaa")
+        }
+
+    @Test
+    fun `deleteModel deletes matching files in both internal and alternate storage roots`() {
+        val internalDir = tempFolder.newFolder("internal")
+        val externalDir = tempFolder.newFolder("external")
+
+        val normalizedId = "litert-community_gemma-4-E2B-it"
+        val legacyFile =
+            File(externalDir, "models/$normalizedId/gemma-4-E2B-it.litertlm").apply {
+                parentFile?.mkdirs()
+                writeText("legacy")
+            }
+        val internalFile =
+            File(internalDir, "models/$normalizedId/gemma-4-E2B-it.litertlm").apply {
+                parentFile?.mkdirs()
+                writeText("internal")
+            }
+
+        val storage =
+            ModelFileStorageImpl(
+                internalFilesDir = internalDir,
+                externalFilesDir = externalDir,
+                storageLocation = ModelStorageLocation.INTERNAL,
+            )
+
+        assertThat(storage.deleteModel(internalFile.absolutePath)).isTrue()
+        assertThat(internalFile.exists()).isFalse()
+        assertThat(legacyFile.exists()).isFalse()
+        assertThat(storage.modelExists(storage.getLocalPath("litert-community/gemma-4-E2B-it", "gemma-4-E2B-it.litertlm")))
+            .isFalse()
+    }
+
+    @Test
+    fun `ensureMigrated retries once a previously in-progress legacy download completes`() =
+        runTest {
+            val internalDir = tempFolder.newFolder("internal")
+            val externalDir = tempFolder.newFolder("external")
+
+            val normalizedId = "litert-community_gemma-4-E2B-it"
+            val legacyTempFile =
+                File(externalDir, "models/$normalizedId/gemma-4-E2B-it.litertlm.codematextmp").apply {
+                    parentFile?.mkdirs()
+                    writeText("in-progress")
+                }
+
+            val storage =
+                ModelFileStorageImpl(
+                    internalFilesDir = internalDir,
+                    externalFilesDir = externalDir,
+                    storageLocation = ModelStorageLocation.INTERNAL,
+                    ioDispatcher = StandardTestDispatcher(testScheduler),
+                )
+
+            // First pass leaves temp file untouched and does not mark migration complete.
+            assertThat(storage.ensureMigrated()).isFalse()
+            assertThat(legacyTempFile.exists()).isTrue()
+
+            // Simulate queued WorkManager download finishing and renaming to .litertlm.
+            val completedLegacyFile = File(externalDir, "models/$normalizedId/gemma-4-E2B-it.litertlm")
+            assertThat(legacyTempFile.renameTo(completedLegacyFile)).isTrue()
+
+            // Next pass migrates the newly completed file into internal storage.
+            assertThat(storage.ensureMigrated()).isTrue()
+            assertThat(completedLegacyFile.exists()).isFalse()
+            val internalFile = File(internalDir, "models/$normalizedId/gemma-4-E2B-it.litertlm")
+            assertThat(internalFile.exists()).isTrue()
+            assertThat(internalFile.readText()).isEqualTo("in-progress")
+        }
+
+    @Test
     fun `ensureMigrated leaves temp download files untouched in legacy external location`() =
         runTest {
             val internalDir = tempFolder.newFolder("internal")

@@ -57,12 +57,12 @@ class ModelRepositoryImpl(
             selectionStore.selectedModelIdFlow,
             storageChanges,
         ) { workInfoLists, savedSelectedId, storageVersion ->
-            fileStorage.ensureMigrated()
+            val migrated = fileStorage.ensureMigrated()
             val hasTerminalWorkState =
                 workInfoLists.any { workInfos ->
                     workInfos.any { it.state.isFinished }
                 }
-            if (storageVersion != lastStorageVersion || hasTerminalWorkState) {
+            if (migrated || storageVersion != lastStorageVersion || hasTerminalWorkState) {
                 lastStorageVersion = storageVersion
                 downloadedCache.clear()
             }
@@ -128,11 +128,11 @@ class ModelRepositoryImpl(
 
     override fun getSelectedModel(): AiModel? {
         val explicitlySelected = cachedModels.find { it.isSelected && it.downloadStatus == DownloadStatus.DOWNLOADED }
-        if (explicitlySelected != null) return explicitlySelected
+        if (explicitlySelected != null) return refreshModelPathIfMoved(explicitlySelected)
 
         // Fallback: auto-select the first available downloaded model
         val firstDownloaded = cachedModels.find { it.downloadStatus == DownloadStatus.DOWNLOADED }
-        if (firstDownloaded != null) return firstDownloaded.copy(isSelected = true)
+        if (firstDownloaded != null) return refreshModelPathIfMoved(firstDownloaded.copy(isSelected = true))
 
         // Fallback: if cachedModels has no downloaded model, re-scan disk in case a download finished
         // while getAvailableModels() was not actively observed.
@@ -144,6 +144,19 @@ class ModelRepositoryImpl(
         }
 
         return null
+    }
+
+    private fun refreshModelPathIfMoved(model: AiModel): AiModel {
+        val currentPath = model.localPath
+        if (currentPath != null && fileStorage.modelExists(currentPath)) {
+            return model
+        }
+        val resolvedPath = getModelLocalPathById(model.id)
+        return if (fileStorage.modelExists(resolvedPath)) {
+            model.copy(localPath = resolvedPath)
+        } else {
+            model
+        }
     }
 
     override suspend fun selectModel(model: AiModel) {

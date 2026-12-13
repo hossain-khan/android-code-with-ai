@@ -25,9 +25,10 @@ interface ModelFileStorage {
     /**
      * Migrates legacy external model files into the active storage directory if needed.
      *
-     * Runs off the main thread and is safe to call repeatedly.
+     * Runs off the main thread and is safe to call repeatedly. Returns `true` if any
+     * files were moved into the active storage directory.
      */
-    suspend fun ensureMigrated() {}
+    suspend fun ensureMigrated(): Boolean = false
 
     /**
      * Returns the directory where models are stored.
@@ -45,7 +46,8 @@ interface ModelFileStorage {
     fun modelExists(path: String): Boolean
 
     /**
-     * Deletes the model file at [path] and returns whether the delete succeeded.
+     * Deletes the model file at [path] (and any duplicate in the alternate storage root)
+     * and returns whether the delete succeeded.
      */
     fun deleteModel(path: String): Boolean
 
@@ -89,7 +91,7 @@ class ModelFileStorageImpl internal constructor(
 
     private val modelsDir: File = File(primaryBaseDir, MODELS_DIR_NAME)
 
-    // Alternate location checked on read fallback:
+    // Alternate location checked on read fallback and delete:
     // - INTERNAL checks legacy externalFilesDir/models before migration completes.
     // - EXTERNAL checks internalFilesDir/models in case an OTA moved Build.ID away from CP4A/CD1A.
     private val alternateModelsDir: File? =
@@ -108,14 +110,19 @@ class ModelFileStorageImpl internal constructor(
     @Volatile
     private var hasMigrated = false
 
-    override suspend fun ensureMigrated() {
-        if (storageLocation != ModelStorageLocation.INTERNAL || hasMigrated) return
-        migrationMutex.withLock {
-            if (hasMigrated) return
-            withContext(ioDispatcher) {
-                migrateLegacyExternalModels()
+    override suspend fun ensureMigrated(): Boolean {
+        if (storageLocation != ModelStorageLocation.INTERNAL || hasMigrated) return false
+        return migrationMutex.withLock {
+            if (hasMigrated) return@withLock false
+            val migratedAny =
+                withContext(ioDispatcher) {
+                    migrateLegacyExternalModels()
+                }
+            val legacyDir = alternateModelsDir
+            if (legacyDir == null || !legacyDir.exists() || legacyDir.walkTopDown().none { it.isFile }) {
+                hasMigrated = true
             }
-            hasMigrated = true
+            migratedAny
         }
     }
 
@@ -129,7 +136,18 @@ class ModelFileStorageImpl internal constructor(
 
     override fun modelExists(path: String): Boolean = File(path).exists()
 
-    override fun deleteModel(path: String): Boolean = File(path).delete()
+    override fun deleteModel(path: String): Boolean {
+        val target = File(path)
+        var deleted = if (target.exists()) target.delete() else false
+
+        // If a duplicate exists in the alternate root (e.g. target conflict during migration),
+        // delete it as well so the model is not rediscovered and storage is fully reclaimed.
+        val alternateMatch = findMatchingFileInAlternateRoot(target)
+        if (alternateMatch != null && alternateMatch.exists()) {
+            deleted = alternateMatch.delete() || deleted
+        }
+        return deleted
+    }
 
     override fun getLocalPath(
         modelId: String,
@@ -155,9 +173,21 @@ class ModelFileStorageImpl internal constructor(
         return primaryFile.absolutePath
     }
 
-    private fun migrateLegacyExternalModels() {
-        val legacyDir = alternateModelsDir ?: return
-        if (!legacyDir.exists() || !legacyDir.isDirectory) return
+    private fun findMatchingFileInAlternateRoot(file: File): File? {
+        val altDir = alternateModelsDir ?: return null
+        val filePath = file.absolutePath
+        val primaryPrefix = modelsDir.absolutePath + File.separator
+        val altPrefix = altDir.absolutePath + File.separator
+        return when {
+            filePath.startsWith(primaryPrefix) -> File(altDir, filePath.removePrefix(primaryPrefix))
+            filePath.startsWith(altPrefix) -> File(modelsDir, filePath.removePrefix(altPrefix))
+            else -> null
+        }
+    }
+
+    private fun migrateLegacyExternalModels(): Boolean {
+        val legacyDir = alternateModelsDir ?: return false
+        if (!legacyDir.exists() || !legacyDir.isDirectory) return false
 
         val filesToMigrate =
             legacyDir
@@ -165,20 +195,16 @@ class ModelFileStorageImpl internal constructor(
                 .filter { it.isFile && !isTempDownloadFile(it.name) }
                 .toList()
 
-        if (filesToMigrate.isEmpty()) return
+        if (filesToMigrate.isEmpty()) return false
 
+        var migratedAny = false
         for (sourceFile in filesToMigrate) {
             val relativePath = sourceFile.relativeTo(legacyDir).path
             val targetFile = File(modelsDir, relativePath)
 
-            if (targetFile.exists() && targetFile.length() == sourceFile.length()) {
-                // Target already holds the complete file; clean up duplicate legacy copy.
-                sourceFile.delete()
-                continue
-            }
-
             if (targetFile.exists()) {
-                // Do not overwrite an existing non-matching target file silently.
+                // Never delete the legacy copy when a target file already exists without
+                // verified content equivalence (same length alone does not prove identical bytes).
                 continue
             }
 
@@ -188,6 +214,7 @@ class ModelFileStorageImpl internal constructor(
                 targetFile.parentFile?.mkdirs()
                 if (renameFile(sourceFile, targetFile)) {
                     moved = true
+                    migratedAny = true
                     Timber.d("Migrated model file via rename: %s", relativePath)
                     continue
                 }
@@ -201,6 +228,7 @@ class ModelFileStorageImpl internal constructor(
                 }
                 if (stagingFile.length() == sourceFile.length() && renameFile(stagingFile, targetFile)) {
                     moved = true
+                    migratedAny = true
                     sourceFile.delete()
                     Timber.d("Migrated model file via copy: %s", relativePath)
                 } else {
@@ -221,6 +249,8 @@ class ModelFileStorageImpl internal constructor(
             .walkBottomUp()
             .filter { it != legacyDir && it.isDirectory && (it.listFiles()?.isEmpty() == true) }
             .forEach { it.delete() }
+
+        return migratedAny
     }
 
     private fun isTempDownloadFile(fileName: String): Boolean =
