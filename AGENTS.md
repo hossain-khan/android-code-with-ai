@@ -25,9 +25,9 @@ On-device inference relies heavily on JNI transitions between JVM Kotlin code an
 * **Rule**: Wrap token extraction/parsing inside `onMessage` callbacks in defensive `try-catch` blocks.
 * **Rationale**: Throwing an unhandled Java/Kotlin exception inside a native-invoked JNI thread results in an immediate native process termination.
 
-### C. Sequential Async Message Seeding
-* **Rule**: Ensure async tasks like context/history restoration (`restoreHistory`) are **fully suspended** using `suspendCancellableCoroutine` and block completion until the `onDone()` or `onError()` callback triggers.
-* **Rationale**: LiteRT-LM does not support concurrent `sendMessageAsync` execution on the same `Conversation` session. True coroutine suspension prevents the presenter from setting `isPreparing = false` and accepting new inputs while restoration is running, avoiding thread races.
+### C. Sequential Async Message Seeding & Compaction
+* **Rule**: Ensure async tasks like context/history restoration (`restoreHistory`) and post-turn context compaction (`SummarizationContextCompactor.compactIfNeeded`) are **fully suspended** using `suspendCancellableCoroutine` (or serialized under `engineMutex`) and hold `isPreparing = true` until completion.
+* **Rationale**: LiteRT-LM does not support concurrent `sendMessageAsync` execution on the same `Conversation` session. True coroutine suspension and `isPreparing = true` prevent the presenter from accepting new inputs while restoration or compaction is running, avoiding thread races.
 
 ---
 
@@ -47,6 +47,7 @@ graph TD
 
 * **JNI Exception Handling**: Native LiteRT-LM exceptions throw `com.google.ai.edge.litertlm.LiteRtLmJniException` rather than standard Java runtime exceptions. Catch this specific exception type to trigger sequential fallback loops.
 * **OpenGL limitation on Emulator**: Emulators generally lack standard shared-memory virtualization APIs (`CreateSharedMemoryManager`), causing GPU OpenGL delegation to throw errors. The fallback to CPU enables smooth development on emulators.
+* **Device-Specific GPU & Storage Rules**: `AndroidManifest.xml` declares `libOpenCL-pixel.so` and `libOpenCL-car.so` for Pixel 6/7 GPU inference, and `ModelStorageLocationPolicy` uses internal app storage on Pixel 10/11 (Tensor G5/G6) to avoid FUSE load failures for >2 GiB models.
 
 ---
 
@@ -57,6 +58,7 @@ The chat screen contains a sticky benchmarking dashboard right below the top app
 2. **Settings**: Sampler settings (`Temp`, `Top-K`, `Top-P`).
 3. **Execution Backend**: CPU, GPU, or NPU badge (green-tinted if hardware-accelerated, red-tinted warning if running on CPU).
 4. **Real-time Throughput**: Prompt evaluation prefill latency (TTFT) and decode speed in tokens/second (e.g. `TTFT: 514ms • Speed: 12.0 t/s`).
+5. **Context Window Gauge**: Real native token usage (`CONTEXT: X / Y Tokens (%)`) driven by `LlmEngine.currentTokenCount()` / `maxContextTokens()` and updated at each turn boundary (`ChatInferenceEvent.ContextUsageUpdated`).
 
 ---
 

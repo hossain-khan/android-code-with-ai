@@ -18,7 +18,7 @@ An **on-device AI coding tutor** for Android. Chat privately with locally-execut
 - 🧭 **Topic Discovery & Starters** - Explore programming topics with prompt starters and course recommendations to kickstart learning.
 - 🎭 **Tutor Personas** - Tailor AI explanations with switchable teaching styles (**Senior Engineer**, **Beginner Tutor**, **Interview Coach**).
 - 💬 **Rich Markdown & Code Highlighting** - Formatted responses with fast syntax highlighting, line numbers, and copy-to-clipboard actions.
-- 💾 **Chat History & Summaries** - Multi-turn conversation persistence with automatic AI-generated session summaries.
+- 💾 **Chat History & Context Compaction** - Multi-turn conversation persistence with automatic AI-generated session summaries and automatic context compaction for long chats.
 - 🎨 **Material 3 Expressive & Adaptive** - Modern Material You theming with dynamic topic accents and responsive layouts for phones, foldables, and tablets.
 - 📐 **Tier 2 & Tier 3 Adaptive Certified** - Built for phones, foldables, tablets, and desktops with seamless state continuity during rotation, full Tab keyboard navigation with accessible focus outlines, and Escape key dismissal.
 
@@ -31,12 +31,12 @@ An **on-device AI coding tutor** for Android. Chat privately with locally-execut
 | **UI & Layout** | **Jetpack Compose + Material 3 Expressive** | Modern declarative UI with adaptive multi-pane window sizing |
 | **Architecture** | **Slack Circuit** | MVI-based Presenter/UI pattern with unidirectional data flow |
 | **Dependency Injection** | **Metro** | KSP-based compile-time dependency injection |
-| **Inference Runtime** | **Google LiteRT-LM (0.17.0)** | High-performance edge AI model runtime |
+| **Inference Runtime** | **Google LiteRT-LM (0.20.1)** | High-performance edge AI model runtime |
 | **Code Runner** | **Cloudflare Workers + Kotlin Playground** | Edge proxy microservice executing sandboxed interactive code |
 | **Syntax Highlighting** | **compose-highlight (0.39.0)** | Native Compose Highlight.js engine for streaming & static code blocks |
 | **Markdown Rendering** | **multiplatform-markdown-renderer (0.45.0)** | Material 3 Markdown parsing with custom component interception |
 | **Persistence** | **Room Database** | Type-safe SQLite persistence for sessions, messages, and course progress |
-| **Background Processing** | **AndroidX WorkManager** | Foreground downloads with progress notifications |
+| **Background Processing** | **AndroidX WorkManager** | Foreground downloads with progress, pause/retry, and failure notifications |
 | **Permissions** | **Accompanist Permissions** | Contextual runtime permissions for notification alerts |
 | **Code Coverage** | **Kover + Codecov** | Automated test verification and coverage reporting |
 | **Logging** | **Timber** | Lightweight, build-type aware structured logging |
@@ -92,9 +92,10 @@ app/src/main/java/dev/hossain/codematex/
 │   ├── ChatInferenceOrchestrator.kt # Inference lifecycle & token streaming orchestration
 │   └── TopicPromptProvider.kt      # System prompts & tutor persona definitions
 ├── domain/
+│   ├── compaction/                 # ContextCompactor & SummarizationContextCompactor for long sessions
 │   ├── runner/                     # Cloudflare edge playground code runner for interactive snippets
 │   └── summary/                    # Session summary generators and LLM prompt formatters
-├── runtime/                        # LiteRT-LM engine wrapper, factory, and fallback strategy
+├── runtime/                        # LiteRT-LM engine wrapper, history budgeting, and fallback strategy
 ├── system/                         # Device memory analysis, hardware eligibility, & compatibility policies
 ├── ui/
 │   ├── component/                  # Reusable UI widgets, MarkdownMessage, telemetry bars, gradient scrims
