@@ -26,6 +26,17 @@ import kotlinx.coroutines.sync.withLock
 import timber.log.Timber
 
 /**
+ * Native context-window usage of the active conversation.
+ *
+ * @property usedTokens Native token count, or `null` when the runtime cannot report one yet.
+ * @property maxTokens `maxNumTokens` the active engine was created with.
+ */
+data class ContextWindowUsage(
+    val usedTokens: Int?,
+    val maxTokens: Int?,
+)
+
+/**
  * Events emitted by [ChatInferenceOrchestrator.sendMessage].
  */
 sealed interface ChatInferenceEvent {
@@ -105,6 +116,12 @@ interface ChatInferenceOrchestrator {
      * initialized.
      */
     fun getActiveBackend(): Backend?
+
+    /**
+     * Returns native context-window usage for the active conversation, or `null` when no engine
+     * is loaded. `usedTokens` may still be null if the runtime has not reported a count yet.
+     */
+    fun getContextWindowUsage(): ContextWindowUsage? = null
 
     /**
      * Returns true if the model at [modelPath] is already loaded in RAM.
@@ -314,6 +331,14 @@ class DefaultChatInferenceOrchestrator(
     }
 
     override fun getActiveBackend(): Backend? = llmEngine.getActiveBackend()
+
+    override fun getContextWindowUsage(): ContextWindowUsage? {
+        if (!llmEngine.isInitialized()) return null
+        return ContextWindowUsage(
+            usedTokens = llmEngine.currentTokenCount(),
+            maxTokens = llmEngine.maxContextTokens(),
+        )
+    }
 
     override suspend fun sendMessage(
         input: String,

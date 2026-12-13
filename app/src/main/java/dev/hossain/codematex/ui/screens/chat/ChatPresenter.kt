@@ -16,6 +16,7 @@ import com.slack.circuit.runtime.Navigator
 import com.slack.circuit.runtime.presenter.Presenter
 import dev.hossain.codematex.data.ChatInferenceEvent
 import dev.hossain.codematex.data.ChatInferenceOrchestrator
+import dev.hossain.codematex.data.ContextWindowUsage
 import dev.hossain.codematex.data.ThroughputTracker
 import dev.hossain.codematex.data.TopicPromptProvider
 import dev.hossain.codematex.data.model.AiModel
@@ -133,6 +134,13 @@ class ChatPresenter(
         var lastHandledInitTrigger by rememberRetained { mutableIntStateOf(-1) }
         var hasSentInitialPrompt by rememberRetained(screen.initialPrompt) { mutableStateOf(false) }
         var inferenceJob by rememberRetained { mutableStateOf<Job?>(null) }
+        var contextWindowUsage by rememberRetained { mutableStateOf<ContextWindowUsage?>(null) }
+
+        // Reads the native token count and engine limit. Cheap, non-suspending, and safe to call
+        // from event handlers so the context bar never falls back to an estimate unnecessarily.
+        val refreshContextUsage = {
+            contextWindowUsage = chatInferenceOrchestrator.getContextWindowUsage()
+        }
 
         LaunchedEffect(Unit) {
             // Defensively clear any stale streaming state only if generation is NOT active
@@ -241,6 +249,7 @@ class ChatPresenter(
                         isModelInitialized = true
                         lastInitializedModelId = model.id
                         lastInitializedModelConfig = modelConfig
+                        refreshContextUsage()
                         Timber.d("ChatPresenter: Model initialized successfully")
                     }.onFailure { error ->
                         Timber.e(error, "ChatPresenter: Model initialization failed")
@@ -345,6 +354,7 @@ class ChatPresenter(
                                                 val finalThroughput = throughputTracker.finalize()
                                                 throughputInfo = finalThroughput
                                                 isGenerating = false
+                                                refreshContextUsage()
                                                 Timber.d(
                                                     "ChatPresenter: Inference completed. $finalThroughput (total tokens: ${throughputTracker.currentTokenCount})",
                                                 )
@@ -445,6 +455,7 @@ class ChatPresenter(
                             isRestoringHistory = updatedMessages.isNotEmpty()
                             try {
                                 chatInferenceOrchestrator.switchPersona(screen.topic, newPersona, updatedMessages)
+                                refreshContextUsage()
                             } catch (e: CancellationException) {
                                 throw e
                             } catch (e: Exception) {
@@ -472,6 +483,7 @@ class ChatPresenter(
                             isPreparing = true
                             try {
                                 chatInferenceOrchestrator.resetConversation(screen.topic, persona)
+                                refreshContextUsage()
                             } catch (e: CancellationException) {
                                 throw e
                             } catch (e: Exception) {
@@ -570,15 +582,33 @@ class ChatPresenter(
                 val configText = "Temp: ${modelConfig.temperature}, Top-K: ${modelConfig.topK}, Top-P: ${modelConfig.topP}"
 
                 val contextStats =
-                    if (model.contextWindow > 0) {
-                        val systemPrompt = topicPromptProvider.buildSystemPrompt(screen.topic, persona)
-                        val usedTokens = TokenEstimator.estimateConversationTokens(systemPrompt, messages)
-                        ContextUsageStats(
-                            usedTokens = usedTokens,
-                            maxTokens = model.contextWindow,
-                        )
-                    } else {
-                        null
+                    remember(contextWindowUsage, messages, persona, screen.topic, model.contextWindow) {
+                        val engineMaxTokens = contextWindowUsage?.maxTokens?.takeIf { it > 0 }
+                        val maxTokens = engineMaxTokens ?: model.contextWindow
+                        val nativeUsedTokens = contextWindowUsage?.usedTokens
+                        when {
+                            maxTokens <= 0 -> {
+                                null
+                            }
+
+                            nativeUsedTokens != null -> {
+                                ContextUsageStats(
+                                    usedTokens = nativeUsedTokens,
+                                    maxTokens = maxTokens,
+                                    isEstimated = false,
+                                )
+                            }
+
+                            else -> {
+                                // Native count unavailable: fall back to the character estimate.
+                                val systemPrompt = topicPromptProvider.buildSystemPrompt(screen.topic, persona)
+                                ContextUsageStats(
+                                    usedTokens = TokenEstimator.estimateConversationTokens(systemPrompt, messages),
+                                    maxTokens = maxTokens,
+                                    isEstimated = true,
+                                )
+                            }
+                        }
                     }
 
                 ChatScreen.State.Active(

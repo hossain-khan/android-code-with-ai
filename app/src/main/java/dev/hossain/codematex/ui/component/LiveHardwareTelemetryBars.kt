@@ -19,6 +19,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -27,7 +29,6 @@ import dev.hossain.codematex.system.ContextUsageStats
 import dev.hossain.codematex.system.SystemResourceStats
 import dev.hossain.codematex.ui.theme.CodeWithAIAppTheme
 import dev.hossain.codematex.ui.theme.ThemePreviews
-import java.util.Locale
 
 /**
  * Modular, ultra-compact hardware telemetry bar displaying live CPU, RAM, and optional context window utilization.
@@ -117,16 +118,26 @@ fun LiveContextTelemetryBar(
     modifier: Modifier = Modifier,
     indicatorColor: Color = MaterialTheme.colorScheme.secondary,
 ) {
-    val isWarning = contextStats.fraction >= 0.8f
-    val effectiveColor = if (isWarning) MaterialTheme.colorScheme.error else indicatorColor
-    val percentText = String.format(Locale.US, "%.1f", contextStats.fraction * 100)
+    val effectiveColor =
+        when {
+            contextStats.isCritical -> MaterialTheme.colorScheme.error
+            contextStats.isNearLimit -> MaterialTheme.colorScheme.tertiary
+            else -> indicatorColor
+        }
+    val estimatedPrefix = if (contextStats.isEstimated) "~" else ""
+    val valueText =
+        "$estimatedPrefix${contextStats.formattedUsedTokens.removePrefix("~")} / " +
+            "${contextStats.formattedMaxTokens} Tokens ($estimatedPrefix${contextStats.percent}%)"
 
     CompactMetricProgressBar(
         label = "CONTEXT",
-        valueText = "${contextStats.formattedUsedTokens} / ${contextStats.formattedMaxTokens} Tokens ($percentText%)",
+        valueText = valueText,
         fraction = contextStats.fraction,
         indicatorColor = effectiveColor,
-        modifier = modifier.fillMaxWidth(),
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .semantics { contentDescription = contextStats.accessibleLabel },
     )
 }
 
@@ -204,6 +215,45 @@ private fun LiveHardwareTelemetryBarsHighLoadPreview() {
         Surface {
             LiveHardwareTelemetryBars(
                 stats = SystemResourceStats(cpuPercent = 88f, ramUsedGb = 7.4f, ramTotalGb = 8.0f),
+                modifier = Modifier.padding(16.dp),
+            )
+        }
+    }
+}
+
+@ThemePreviews
+@Composable
+private fun LiveContextTelemetryBarEstimatedPreview() {
+    CodeWithAIAppTheme {
+        Surface {
+            LiveContextTelemetryBar(
+                contextStats = ContextUsageStats(usedTokens = 1420, maxTokens = 8192, isEstimated = true),
+                modifier = Modifier.padding(16.dp),
+            )
+        }
+    }
+}
+
+@ThemePreviews
+@Composable
+private fun LiveContextTelemetryBarNearLimitPreview() {
+    CodeWithAIAppTheme {
+        Surface {
+            LiveContextTelemetryBar(
+                contextStats = ContextUsageStats(usedTokens = 6300, maxTokens = 8192, isEstimated = false),
+                modifier = Modifier.padding(16.dp),
+            )
+        }
+    }
+}
+
+@ThemePreviews
+@Composable
+private fun LiveContextTelemetryBarCriticalPreview() {
+    CodeWithAIAppTheme(dynamicColor = false) {
+        Surface {
+            LiveContextTelemetryBar(
+                contextStats = ContextUsageStats(usedTokens = 7700, maxTokens = 8192, isEstimated = false),
                 modifier = Modifier.padding(16.dp),
             )
         }
