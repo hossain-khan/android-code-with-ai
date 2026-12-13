@@ -136,9 +136,10 @@ class ChatPresenter(
         var inferenceJob by rememberRetained { mutableStateOf<Job?>(null) }
         var contextWindowUsage by rememberRetained { mutableStateOf<ContextWindowUsage?>(null) }
 
-        // Reads the engine's cached native token count and limit. The call cannot suspend, but it
-        // may perform a short JNI read when the engine lock is free, so it only runs at turn
-        // boundaries and never while a generation is streaming.
+        // Reads the engine's token count and limit. The call cannot suspend and returns the cached
+        // value while inference holds the engine lock; otherwise it performs one short native
+        // getter read. It therefore only runs at turn boundaries. The authoritative post-turn
+        // snapshot arrives through `ContextUsageUpdated`, so `Done` does not need to read here.
         val refreshContextUsage = {
             contextWindowUsage = chatInferenceOrchestrator.getContextWindowUsage()
         }
@@ -356,7 +357,6 @@ class ChatPresenter(
                                                 val finalThroughput = throughputTracker.finalize()
                                                 throughputInfo = finalThroughput
                                                 isGenerating = false
-                                                refreshContextUsage()
                                                 Timber.d(
                                                     "ChatPresenter: Inference completed. $finalThroughput (total tokens: ${throughputTracker.currentTokenCount})",
                                                 )
@@ -591,6 +591,10 @@ class ChatPresenter(
                 val memoryText = "Requires ${model.minDeviceMemoryInGb}GB RAM"
                 val configText = "Temp: ${modelConfig.temperature}, Top-K: ${modelConfig.topK}, Top-P: ${modelConfig.topP}"
 
+                // `messages` is part of the key because the estimate depends on the full history.
+                // That means the fallback estimate recomputes while a response streams, but only
+                // until the native count becomes available; with a native count present no
+                // TokenEstimator work runs at all.
                 val contextStats =
                     remember(contextWindowUsage, messages, persona, screen.topic, model.contextWindow) {
                         val engineMaxTokens = contextWindowUsage?.maxTokens?.takeIf { it > 0 }

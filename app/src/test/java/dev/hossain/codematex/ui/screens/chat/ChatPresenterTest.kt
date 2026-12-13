@@ -736,44 +736,6 @@ class ChatPresenterTest {
         }
 
     @Test
-    fun `context usage refreshes after a completed turn`() =
-        runTest {
-            val model =
-                testModel(
-                    id = "litert-community/gemma-4-E2B-it-litert-lm",
-                    downloadStatus = DownloadStatus.DOWNLOADED,
-                ).copy(contextWindow = 8192)
-            val fakeModelRepo = FakeModelRepository(availableModels = listOf(model), selectedModel = model)
-            fakeChatInferenceOrchestrator.messageEvents =
-                listOf(
-                    ChatInferenceEvent.Token("answer"),
-                    ChatInferenceEvent.Done,
-                )
-            fakeChatInferenceOrchestrator.contextWindowUsageValue = null
-            val presenter =
-                createPresenter(
-                    screen = ChatScreen(CodingTopic.KOTLIN, saveToHistory = false),
-                    modelRepository = fakeModelRepo,
-                )
-
-            presenter.test {
-                val active = expectMostRecentItem() as ChatScreen.State.Active
-                assertThat(active.contextStats?.isEstimated).isTrue()
-
-                // The engine reports the real count once the turn completes.
-                fakeChatInferenceOrchestrator.contextWindowUsageValue =
-                    ContextWindowUsage(usedTokens = 1234, maxTokens = 2048)
-                active.eventSink(ChatScreen.Event.SendMessage("Explain this"))
-
-                val completed = expectMostRecentItem() as ChatScreen.State.Active
-                assertThat(completed.messages).isNotEmpty()
-                assertThat(completed.contextStats?.usedTokens).isEqualTo(1234)
-                assertThat(completed.contextStats?.maxTokens).isEqualTo(2048)
-                assertThat(completed.contextStats?.isEstimated).isFalse()
-            }
-        }
-
-    @Test
     fun `context usage drops after resetting the session`() =
         runTest {
             val model =

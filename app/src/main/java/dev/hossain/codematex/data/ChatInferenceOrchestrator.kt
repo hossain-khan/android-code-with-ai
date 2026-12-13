@@ -62,7 +62,8 @@ sealed interface ChatInferenceEvent {
 
     /**
      * Emitted after a turn completes, once the engine released its inference lock, with the
-     * refreshed native context usage. Avoids a JNI read on the UI thread and stale counts.
+     * refreshed native context usage. The presenter gets an authoritative snapshot instead of
+     * reading a value that is still cached from the previous turn.
      */
     data class ContextUsageUpdated(
         val usage: ContextWindowUsage?,

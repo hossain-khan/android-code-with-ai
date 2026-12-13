@@ -29,7 +29,6 @@ import dev.hossain.codematex.system.ContextUsageStats
 import dev.hossain.codematex.system.SystemResourceStats
 import dev.hossain.codematex.ui.theme.CodeWithAIAppTheme
 import dev.hossain.codematex.ui.theme.ThemePreviews
-import java.util.Locale
 
 /**
  * Modular, ultra-compact hardware telemetry bar displaying live CPU, RAM, and optional context window utilization.
@@ -125,9 +124,8 @@ fun LiveContextTelemetryBar(
             contextStats.isNearLimit -> MaterialTheme.colorScheme.tertiary
             else -> indicatorColor
         }
-    val estimatedPrefix = if (contextStats.isEstimated) "~" else ""
-    val usedText = String.format(Locale.US, "%,d", contextStats.usedTokens)
-    val valueText = "$estimatedPrefix$usedText / ${contextStats.formattedMaxTokens} Tokens ($estimatedPrefix${contextStats.percent}%)"
+    // `formattedUsedTokens` already carries the "~" marker for estimated values.
+    val valueText = "${contextStats.formattedUsedTokens} / ${contextStats.formattedMaxTokens} Tokens (${contextStats.percent}%)"
 
     CompactMetricProgressBar(
         label = "CONTEXT",
