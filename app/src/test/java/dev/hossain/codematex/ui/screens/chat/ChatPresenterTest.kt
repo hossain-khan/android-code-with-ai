@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalCoroutinesApi::class)
+
 package dev.hossain.codematex.ui.screens.chat
 
 import com.google.common.truth.Truth.assertThat
@@ -8,6 +10,7 @@ import com.slack.circuit.test.FakeNavigator
 import com.slack.circuit.test.test
 import dev.hossain.codematex.data.ChatInferenceEvent
 import dev.hossain.codematex.data.ChatInferenceOrchestrator
+import dev.hossain.codematex.data.ContextWindowUsage
 import dev.hossain.codematex.data.FakeChatInferenceOrchestrator
 import dev.hossain.codematex.data.FakeTopicPromptProvider
 import dev.hossain.codematex.data.TopicPromptProvider
@@ -29,8 +32,10 @@ import dev.hossain.codematex.ui.screens.aimodels.ModelPickerScreen
 import dev.hossain.codematex.ui.screens.lessons.ChapterScreen
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
 import java.io.IOException
@@ -641,6 +646,124 @@ class ChatPresenterTest {
                 assertThat(state.contextStats).isNotNull()
                 assertThat(state.contextStats?.maxTokens).isEqualTo(8192)
                 assertThat(state.contextStats?.usedTokens ?: 0).isGreaterThan(0)
+            }
+        }
+
+    @Test
+    fun `given native context usage - context bar uses engine limit and real token count`() =
+        runTest {
+            val model =
+                testModel(
+                    id = "litert-community/gemma-4-E2B-it-litert-lm",
+                    downloadStatus = DownloadStatus.DOWNLOADED,
+                ).copy(contextWindow = 8192)
+            val fakeModelRepo = FakeModelRepository(availableModels = listOf(model), selectedModel = model)
+            fakeChatInferenceOrchestrator.contextWindowUsageValue =
+                ContextWindowUsage(usedTokens = 1000, maxTokens = 4096)
+            val presenter =
+                createPresenter(
+                    screen = ChatScreen(CodingTopic.KOTLIN),
+                    modelRepository = fakeModelRepo,
+                )
+
+            presenter.test {
+                val state = expectMostRecentItem() as ChatScreen.State.Active
+                assertThat(state.contextStats?.usedTokens).isEqualTo(1000)
+                // Denominator follows the engine's configured maxNumTokens, not the catalog window.
+                assertThat(state.contextStats?.maxTokens).isEqualTo(4096)
+                assertThat(state.contextStats?.isEstimated).isFalse()
+            }
+        }
+
+    @Test
+    fun `context usage event after a turn updates the bar with the native snapshot`() =
+        runTest {
+            val model =
+                testModel(
+                    id = "litert-community/gemma-4-E2B-it-litert-lm",
+                    downloadStatus = DownloadStatus.DOWNLOADED,
+                ).copy(contextWindow = 8192)
+            val fakeModelRepo = FakeModelRepository(availableModels = listOf(model), selectedModel = model)
+            fakeChatInferenceOrchestrator.contextWindowUsageValue =
+                ContextWindowUsage(usedTokens = null, maxTokens = 2048)
+            fakeChatInferenceOrchestrator.messageEvents =
+                listOf(
+                    ChatInferenceEvent.Token("answer"),
+                    ChatInferenceEvent.Done,
+                    ChatInferenceEvent.ContextUsageUpdated(
+                        ContextWindowUsage(usedTokens = 2048, maxTokens = 2048),
+                    ),
+                )
+            val presenter =
+                createPresenter(
+                    screen = ChatScreen(CodingTopic.KOTLIN, saveToHistory = false),
+                    modelRepository = fakeModelRepo,
+                )
+
+            presenter.test {
+                val active = expectMostRecentItem() as ChatScreen.State.Active
+                active.eventSink(ChatScreen.Event.SendMessage("Explain this"))
+
+                val completed = expectMostRecentItem() as ChatScreen.State.Active
+                assertThat(completed.contextStats?.usedTokens).isEqualTo(2048)
+                assertThat(completed.contextStats?.maxTokens).isEqualTo(2048)
+                assertThat(completed.contextStats?.isCritical).isTrue()
+            }
+        }
+
+    @Test
+    fun `given no native context usage - context bar falls back to an estimate`() =
+        runTest {
+            val model =
+                testModel(
+                    id = "litert-community/gemma-4-E2B-it-litert-lm",
+                    downloadStatus = DownloadStatus.DOWNLOADED,
+                ).copy(contextWindow = 8192)
+            val fakeModelRepo = FakeModelRepository(availableModels = listOf(model), selectedModel = model)
+            fakeChatInferenceOrchestrator.contextWindowUsageValue = null
+            val presenter =
+                createPresenter(
+                    screen = ChatScreen(CodingTopic.KOTLIN),
+                    modelRepository = fakeModelRepo,
+                )
+
+            presenter.test {
+                val state = expectMostRecentItem() as ChatScreen.State.Active
+                assertThat(state.contextStats?.isEstimated).isTrue()
+                assertThat(state.contextStats?.maxTokens).isEqualTo(8192)
+                assertThat(state.contextStats?.usedTokens ?: 0).isGreaterThan(0)
+            }
+        }
+
+    @Test
+    fun `context usage drops after resetting the session`() =
+        runTest {
+            val model =
+                testModel(
+                    id = "litert-community/gemma-4-E2B-it-litert-lm",
+                    downloadStatus = DownloadStatus.DOWNLOADED,
+                ).copy(contextWindow = 8192)
+            val fakeModelRepo = FakeModelRepository(availableModels = listOf(model), selectedModel = model)
+            fakeChatInferenceOrchestrator.contextWindowUsageValue =
+                ContextWindowUsage(usedTokens = 900, maxTokens = 1024)
+            val presenter =
+                createPresenter(
+                    screen = ChatScreen(CodingTopic.KOTLIN, saveToHistory = false),
+                    modelRepository = fakeModelRepo,
+                )
+
+            presenter.test {
+                val active = expectMostRecentItem() as ChatScreen.State.Active
+                assertThat(active.contextStats?.usedTokens).isEqualTo(900)
+
+                fakeChatInferenceOrchestrator.contextWindowUsageValue =
+                    ContextWindowUsage(usedTokens = 0, maxTokens = 1024)
+                active.eventSink(ChatScreen.Event.ResetSession)
+                advanceUntilIdle()
+
+                val reset = expectMostRecentItem() as ChatScreen.State.Active
+                assertThat(reset.contextStats?.usedTokens).isEqualTo(0)
+                assertThat(reset.contextStats?.maxTokens).isEqualTo(1024)
             }
         }
 

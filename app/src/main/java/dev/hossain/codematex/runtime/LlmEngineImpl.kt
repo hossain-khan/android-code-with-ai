@@ -105,6 +105,8 @@ class LlmEngineImpl(
         }
     }
 
+    override fun cachedTokenCount(): Int? = lastKnownTokenCount
+
     override fun maxContextTokens(): Int? = currentMaxTokens.takeIf { engine != null }
 
     override fun isInitialized(): Boolean = engine != null

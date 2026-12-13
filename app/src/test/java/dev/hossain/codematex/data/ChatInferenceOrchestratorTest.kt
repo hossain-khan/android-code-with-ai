@@ -18,6 +18,8 @@ import dev.hossain.codematex.runtime.LowMemoryException
 import dev.hossain.codematex.system.FakeSystemMemoryManager
 import dev.hossain.codematex.system.MemoryHeadroomResult
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.filterNot
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
@@ -167,11 +169,45 @@ class ChatInferenceOrchestratorTest {
         }
 
     @Test
+    fun `sendMessage emits a post-turn context usage snapshot as the last event`() =
+        runTest {
+            fakeEngine.responseTokens = listOf("Hello")
+            fakeEngine.currentTokenCountValue = 512
+            fakeEngine.maxContextTokensValue = 2048
+
+            val events = createOrchestrator().sendMessage("Hi").toList()
+
+            assertThat(events.last()).isEqualTo(
+                ChatInferenceEvent.ContextUsageUpdated(
+                    ContextWindowUsage(usedTokens = 512, maxTokens = 2048),
+                ),
+            )
+        }
+
+    @Test
+    fun `sendMessage emits context usage after a backend fallback completes`() =
+        runTest {
+            fakeEngine.backendFailureBackend = LlmEngine.Backend.GPU
+            fakeEngine.responseTokens = listOf("CPU ", "response")
+            fakeEngine.currentTokenCountValue = 900
+            fakeEngine.maxContextTokensValue = 4096
+
+            val events = createOrchestrator().sendMessage("Hi").toList()
+
+            assertThat(events.last()).isEqualTo(
+                ChatInferenceEvent.ContextUsageUpdated(
+                    ContextWindowUsage(usedTokens = 900, maxTokens = 4096),
+                ),
+            )
+            assertThat(events).contains(ChatInferenceEvent.Done)
+        }
+
+    @Test
     fun `sendMessage emits tokens and done event without terminal empty token`() =
         runTest {
             fakeEngine.responseTokens = listOf("Hello", " world", "")
 
-            val events = createOrchestrator().sendMessage("Hi").toList()
+            val events = createOrchestrator().sendMessage("Hi").withoutContextUsage()
 
             assertThat(events)
                 .containsExactly(
@@ -220,7 +256,7 @@ class ChatInferenceOrchestratorTest {
             fakeEngine.backendFailureBackend = LlmEngine.Backend.GPU
             fakeEngine.responseTokens = listOf("CPU ", "response", "")
 
-            val events = createOrchestrator().sendMessage("Hi").toList()
+            val events = createOrchestrator().sendMessage("Hi").withoutContextUsage()
 
             assertThat(events)
                 .containsExactly(
@@ -242,7 +278,7 @@ class ChatInferenceOrchestratorTest {
                 )
             fakeEngine.responseTokens = listOf("CPU ", "response", "")
 
-            val events = createOrchestrator().sendMessage("Hi").toList()
+            val events = createOrchestrator().sendMessage("Hi").withoutContextUsage()
 
             assertThat(events)
                 .containsExactly(
@@ -262,7 +298,7 @@ class ChatInferenceOrchestratorTest {
             fakeEngine.responseTokens = listOf("CPU ", "response", "")
 
             try {
-                createOrchestrator().sendMessage("Hi").toList()
+                createOrchestrator().sendMessage("Hi").withoutContextUsage()
             } catch (e: Exception) {
                 // Expected.
             }
@@ -283,7 +319,7 @@ class ChatInferenceOrchestratorTest {
                 )
 
             val orchestrator = createOrchestrator()
-            val events = orchestrator.sendMessage("Second turn", priorMessages).toList()
+            val events = orchestrator.sendMessage("Second turn", priorMessages).withoutContextUsage()
 
             assertThat(events)
                 .containsExactly(
@@ -320,7 +356,7 @@ class ChatInferenceOrchestratorTest {
             // Initial history restore during initialize
             assertThat(fakeEngine.restoreHistoryCalls).isEqualTo(1)
 
-            val events = orchestrator.sendMessage("Follow up").toList()
+            val events = orchestrator.sendMessage("Follow up").withoutContextUsage()
 
             assertThat(events)
                 .containsExactly(
@@ -455,7 +491,7 @@ class ChatInferenceOrchestratorTest {
             assertThat(fakeEngine.isInitialized()).isFalse()
 
             // User returns and sends a message without manual reload
-            val events = orchestrator.sendMessage("Follow-up after eviction", initialMessages).toList()
+            val events = orchestrator.sendMessage("Follow-up after eviction", initialMessages).withoutContextUsage()
 
             // Verify the engine was automatically re-initialized and history restored before dispatch
             assertThat(fakeEngine.initializeCalls).isEqualTo(2)
@@ -500,7 +536,7 @@ class ChatInferenceOrchestratorTest {
 
             var caughtException: Throwable? = null
             try {
-                orchestrator.sendMessage("Follow-up question", initialMessages).toList()
+                orchestrator.sendMessage("Follow-up question", initialMessages).withoutContextUsage()
             } catch (e: Throwable) {
                 caughtException = e
             }
@@ -557,7 +593,7 @@ class ChatInferenceOrchestratorTest {
             assertThat(fakeEngine.isInitialized()).isFalse()
 
             // User sends message triggering lazy reload
-            orchestrator.sendMessage("Explain decorators", initialMessages).toList()
+            orchestrator.sendMessage("Explain decorators", initialMessages).withoutContextUsage()
 
             // Verify lazy reload used updated persona and topic
             assertThat(fakeEngine.initializeCalls).isEqualTo(2)
@@ -594,7 +630,7 @@ class ChatInferenceOrchestratorTest {
             assertThat(fakeEngine.needsHistoryRestoration()).isTrue()
 
             // User sends follow-up message (in production, existingMessages only contains history prior to the new prompt)
-            orchestrator.sendMessage("Follow-up question", initialMessages).toList()
+            orchestrator.sendMessage("Follow-up question", initialMessages).withoutContextUsage()
 
             // Verify history was restored to the newly created conversation before running inference
             assertThat(fakeEngine.restoreHistoryCalls).isEqualTo(2)
@@ -640,4 +676,8 @@ class ChatInferenceOrchestratorTest {
             assertThat(fakeEngine.restoreHistoryCalls).isEqualTo(1)
             assertThat(fakeEngine.restoredMessages.last()).containsExactlyElementsIn(session1Messages)
         }
+
+    /** Drops the post-turn usage snapshot so assertions can focus on streaming events. */
+    private suspend fun Flow<ChatInferenceEvent>.withoutContextUsage(): List<ChatInferenceEvent> =
+        filterNot { it is ChatInferenceEvent.ContextUsageUpdated }.toList()
 }

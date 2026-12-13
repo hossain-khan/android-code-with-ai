@@ -16,6 +16,7 @@ import com.slack.circuit.runtime.Navigator
 import com.slack.circuit.runtime.presenter.Presenter
 import dev.hossain.codematex.data.ChatInferenceEvent
 import dev.hossain.codematex.data.ChatInferenceOrchestrator
+import dev.hossain.codematex.data.ContextWindowUsage
 import dev.hossain.codematex.data.ThroughputTracker
 import dev.hossain.codematex.data.TopicPromptProvider
 import dev.hossain.codematex.data.model.AiModel
@@ -133,6 +134,22 @@ class ChatPresenter(
         var lastHandledInitTrigger by rememberRetained { mutableIntStateOf(-1) }
         var hasSentInitialPrompt by rememberRetained(screen.initialPrompt) { mutableStateOf(false) }
         var inferenceJob by rememberRetained { mutableStateOf<Job?>(null) }
+        var contextWindowUsage by rememberRetained { mutableStateOf<ContextWindowUsage?>(null) }
+        var estimatedContextTokens by rememberRetained { mutableIntStateOf(0) }
+
+        val estimateTokens: () -> Int = {
+            val systemPrompt = topicPromptProvider.buildSystemPrompt(screen.topic, persona)
+            TokenEstimator.estimateConversationTokens(systemPrompt, messages)
+        }
+
+        // Runs only at turn boundaries. The engine read cannot suspend and returns the cached value
+        // while inference holds its lock, so this is one short native getter per boundary at most.
+        // The fallback estimate is computed here as well, keeping TokenEstimator off the streaming
+        // composition path. The authoritative post-turn snapshot arrives via `ContextUsageUpdated`.
+        val refreshContextUsage = {
+            contextWindowUsage = chatInferenceOrchestrator.getContextWindowUsage()
+            estimatedContextTokens = estimateTokens()
+        }
 
         LaunchedEffect(Unit) {
             // Defensively clear any stale streaming state only if generation is NOT active
@@ -241,6 +258,7 @@ class ChatPresenter(
                         isModelInitialized = true
                         lastInitializedModelId = model.id
                         lastInitializedModelConfig = modelConfig
+                        refreshContextUsage()
                         Timber.d("ChatPresenter: Model initialized successfully")
                     }.onFailure { error ->
                         Timber.e(error, "ChatPresenter: Model initialization failed")
@@ -276,6 +294,7 @@ class ChatPresenter(
                 inferenceJob = null
                 chatInferenceOrchestrator.stop()
                 isGenerating = false
+                refreshContextUsage()
                 val lastAgent = messages.lastOrNull() as? ChatMessage.Agent
                 if (lastAgent != null && lastAgent.isStreaming) {
                     messages = messages.dropLast(1) + lastAgent.copy(isStreaming = false)
@@ -380,6 +399,12 @@ class ChatPresenter(
                                                 }
                                             }
 
+                                            is ChatInferenceEvent.ContextUsageUpdated -> {
+                                                // Post-turn snapshot emitted after the engine lock is
+                                                // released, so this is never a mid-stream read.
+                                                contextWindowUsage = inferenceEvent.usage
+                                            }
+
                                             is ChatInferenceEvent.BackendFailed -> {
                                                 Timber.w(
                                                     "ChatPresenter: Backend ${inferenceEvent.backend} failed, clearing partial output for fallback",
@@ -402,6 +427,7 @@ class ChatPresenter(
                                         isGenerating = false
                                         chatInferenceOrchestrator.stop()
                                     }
+                                    refreshContextUsage()
                                     val lastAgent = messages.lastOrNull() as? ChatMessage.Agent
                                     if (lastAgent != null && lastAgent.isStreaming) {
                                         messages = messages.dropLast(1) + lastAgent.copy(isStreaming = false)
@@ -414,6 +440,7 @@ class ChatPresenter(
                                     )
                                     isGenerating = false
                                     chatInferenceOrchestrator.stop()
+                                    refreshContextUsage()
                                     throughputInfo = "Error: ${e.message}"
                                     messages = messages.dropLast(1) + ChatMessage.Error(e.message ?: "Inference failed")
                                     initTrigger++
@@ -445,6 +472,7 @@ class ChatPresenter(
                             isRestoringHistory = updatedMessages.isNotEmpty()
                             try {
                                 chatInferenceOrchestrator.switchPersona(screen.topic, newPersona, updatedMessages)
+                                refreshContextUsage()
                             } catch (e: CancellationException) {
                                 throw e
                             } catch (e: Exception) {
@@ -472,6 +500,7 @@ class ChatPresenter(
                             isPreparing = true
                             try {
                                 chatInferenceOrchestrator.resetConversation(screen.topic, persona)
+                                refreshContextUsage()
                             } catch (e: CancellationException) {
                                 throw e
                             } catch (e: Exception) {
@@ -569,16 +598,38 @@ class ChatPresenter(
                 val memoryText = "Requires ${model.minDeviceMemoryInGb}GB RAM"
                 val configText = "Temp: ${modelConfig.temperature}, Top-K: ${modelConfig.topK}, Top-P: ${modelConfig.topP}"
 
+                // `messages` is part of the key because the estimate depends on the full history.
+                // That means the fallback estimate recomputes while a response streams, but only
+                // until the native count becomes available; with a native count present no
+                // TokenEstimator work runs at all.
                 val contextStats =
-                    if (model.contextWindow > 0) {
-                        val systemPrompt = topicPromptProvider.buildSystemPrompt(screen.topic, persona)
-                        val usedTokens = TokenEstimator.estimateConversationTokens(systemPrompt, messages)
-                        ContextUsageStats(
-                            usedTokens = usedTokens,
-                            maxTokens = model.contextWindow,
-                        )
-                    } else {
-                        null
+                    remember(contextWindowUsage, messages, persona, screen.topic, model.contextWindow) {
+                        val engineMaxTokens = contextWindowUsage?.maxTokens?.takeIf { it > 0 }
+                        val maxTokens = engineMaxTokens ?: model.contextWindow
+                        val nativeUsedTokens = contextWindowUsage?.usedTokens
+                        when {
+                            maxTokens <= 0 -> {
+                                null
+                            }
+
+                            nativeUsedTokens != null -> {
+                                ContextUsageStats(
+                                    usedTokens = nativeUsedTokens,
+                                    maxTokens = maxTokens,
+                                    isEstimated = false,
+                                )
+                            }
+
+                            else -> {
+                                // Native count unavailable: fall back to the character estimate.
+                                val systemPrompt = topicPromptProvider.buildSystemPrompt(screen.topic, persona)
+                                ContextUsageStats(
+                                    usedTokens = TokenEstimator.estimateConversationTokens(systemPrompt, messages),
+                                    maxTokens = maxTokens,
+                                    isEstimated = true,
+                                )
+                            }
+                        }
                     }
 
                 ChatScreen.State.Active(

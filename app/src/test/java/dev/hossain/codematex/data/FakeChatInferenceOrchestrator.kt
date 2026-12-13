@@ -86,6 +86,10 @@ class FakeChatInferenceOrchestrator : ChatInferenceOrchestrator {
 
     override fun getActiveBackend(): LlmEngine.Backend? = activeBackendValue
 
+    var contextWindowUsageValue: ContextWindowUsage? = null
+
+    override fun getContextWindowUsage(): ContextWindowUsage? = contextWindowUsageValue
+
     override suspend fun sendMessage(
         input: String,
         existingMessages: List<ChatMessage>,
