@@ -169,6 +169,40 @@ class ChatInferenceOrchestratorTest {
         }
 
     @Test
+    fun `sendMessage emits a post-turn context usage snapshot as the last event`() =
+        runTest {
+            fakeEngine.responseTokens = listOf("Hello")
+            fakeEngine.currentTokenCountValue = 512
+            fakeEngine.maxContextTokensValue = 2048
+
+            val events = createOrchestrator().sendMessage("Hi").toList()
+
+            assertThat(events.last()).isEqualTo(
+                ChatInferenceEvent.ContextUsageUpdated(
+                    ContextWindowUsage(usedTokens = 512, maxTokens = 2048),
+                ),
+            )
+        }
+
+    @Test
+    fun `sendMessage emits context usage after a backend fallback completes`() =
+        runTest {
+            fakeEngine.backendFailureBackend = LlmEngine.Backend.GPU
+            fakeEngine.responseTokens = listOf("CPU ", "response")
+            fakeEngine.currentTokenCountValue = 900
+            fakeEngine.maxContextTokensValue = 4096
+
+            val events = createOrchestrator().sendMessage("Hi").toList()
+
+            assertThat(events.last()).isEqualTo(
+                ChatInferenceEvent.ContextUsageUpdated(
+                    ContextWindowUsage(usedTokens = 900, maxTokens = 4096),
+                ),
+            )
+            assertThat(events).contains(ChatInferenceEvent.Done)
+        }
+
+    @Test
     fun `sendMessage emits tokens and done event without terminal empty token`() =
         runTest {
             fakeEngine.responseTokens = listOf("Hello", " world", "")

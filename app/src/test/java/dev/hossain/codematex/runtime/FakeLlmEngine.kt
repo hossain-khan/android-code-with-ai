@@ -121,6 +121,8 @@ class FakeLlmEngine : LlmEngine {
 
     override fun currentTokenCount(): Int? = currentTokenCountValue
 
+    override fun cachedTokenCount(): Int? = currentTokenCountValue
+
     override fun maxContextTokens(): Int? = maxContextTokensValue
 
     var isInitializedValue: Boolean = true

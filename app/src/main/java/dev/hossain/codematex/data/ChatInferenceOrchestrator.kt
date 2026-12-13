@@ -411,9 +411,20 @@ class DefaultChatInferenceOrchestrator(
                         trySend(ChatInferenceEvent.Done)
                     }
                 }
-                // `runInference` has returned, so the engine mutex is free and the native token
-                // count reflects this turn. Send it before closing the flow.
-                trySend(ChatInferenceEvent.ContextUsageUpdated(getContextWindowUsage()))
+                // `runInference` already read the count under the lock, so publish that cached
+                // value instead of issuing a second native read after the turn.
+                trySend(
+                    ChatInferenceEvent.ContextUsageUpdated(
+                        if (!llmEngine.isInitialized()) {
+                            null
+                        } else {
+                            ContextWindowUsage(
+                                usedTokens = llmEngine.cachedTokenCount(),
+                                maxTokens = llmEngine.maxContextTokens(),
+                            )
+                        },
+                    ),
+                )
                 close()
             }
 

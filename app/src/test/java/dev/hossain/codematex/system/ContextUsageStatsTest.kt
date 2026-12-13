@@ -34,7 +34,7 @@ class ContextUsageStatsTest {
 
     @Test
     fun `rounds percentage to the nearest whole number`() {
-        val stats = ContextUsageStats(usedTokens = 2049, maxTokens = 8192)
+        val stats = ContextUsageStats(usedTokens = 2047, maxTokens = 8192)
 
         // Rounds to nearest: 2047/8192 = 24.99% -> 25 (truncation would give 24).
         assertThat(stats.percent).isEqualTo(25)

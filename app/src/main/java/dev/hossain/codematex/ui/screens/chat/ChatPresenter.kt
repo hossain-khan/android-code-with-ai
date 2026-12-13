@@ -135,13 +135,20 @@ class ChatPresenter(
         var hasSentInitialPrompt by rememberRetained(screen.initialPrompt) { mutableStateOf(false) }
         var inferenceJob by rememberRetained { mutableStateOf<Job?>(null) }
         var contextWindowUsage by rememberRetained { mutableStateOf<ContextWindowUsage?>(null) }
+        var estimatedContextTokens by rememberRetained { mutableIntStateOf(0) }
 
-        // Reads the engine's token count and limit. The call cannot suspend and returns the cached
-        // value while inference holds the engine lock; otherwise it performs one short native
-        // getter read. It therefore only runs at turn boundaries. The authoritative post-turn
-        // snapshot arrives through `ContextUsageUpdated`, so `Done` does not need to read here.
+        val estimateTokens: () -> Int = {
+            val systemPrompt = topicPromptProvider.buildSystemPrompt(screen.topic, persona)
+            TokenEstimator.estimateConversationTokens(systemPrompt, messages)
+        }
+
+        // Runs only at turn boundaries. The engine read cannot suspend and returns the cached value
+        // while inference holds its lock, so this is one short native getter per boundary at most.
+        // The fallback estimate is computed here as well, keeping TokenEstimator off the streaming
+        // composition path. The authoritative post-turn snapshot arrives via `ContextUsageUpdated`.
         val refreshContextUsage = {
             contextWindowUsage = chatInferenceOrchestrator.getContextWindowUsage()
+            estimatedContextTokens = estimateTokens()
         }
 
         LaunchedEffect(Unit) {

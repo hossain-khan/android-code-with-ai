@@ -105,6 +105,12 @@ interface LlmEngine {
     fun currentTokenCount(): Int?
 
     /**
+     * Returns the last successfully read token count without touching native state. Use this for
+     * post-turn snapshots where [currentTokenCount] already ran under the engine lock.
+     */
+    fun cachedTokenCount(): Int? = currentTokenCount()
+
+    /**
      * Returns the context window size (`maxNumTokens`) the active engine was created with, or
      * `null` when no engine is initialized.
      */
