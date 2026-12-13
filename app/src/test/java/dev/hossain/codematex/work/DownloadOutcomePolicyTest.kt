@@ -125,4 +125,65 @@ class DownloadOutcomePolicyTest {
 
         assertThat(outcome).isEqualTo(DownloadOutcome.Paused)
     }
+
+    @Test
+    fun `worker stopped for connectivity constraint returns Paused even when online`() {
+        val outcome =
+            DownloadOutcomePolicy.evaluate(
+                error = CancellationException("Constraint unmet"),
+                isStopped = true,
+                runAttemptCount = 0,
+                isNetworkAvailable = true,
+                stopReason = DownloadOutcomePolicy.STOP_REASON_CONSTRAINT_CONNECTIVITY,
+            )
+
+        assertThat(outcome).isEqualTo(DownloadOutcome.Paused)
+    }
+
+    @Test
+    fun `permanent 404 or checksum error while offline returns Failed not Paused`() {
+        val notFoundOutcome =
+            DownloadOutcomePolicy.evaluate(
+                error = ModelDownloadException.HttpError(404),
+                isStopped = false,
+                runAttemptCount = 0,
+                isNetworkAvailable = false,
+            )
+        val checksumOutcome =
+            DownloadOutcomePolicy.evaluate(
+                error = ModelDownloadException.ChecksumMismatch("abc", "def"),
+                isStopped = false,
+                runAttemptCount = 0,
+                isNetworkAvailable = false,
+            )
+
+        assertThat(notFoundOutcome).isEqualTo(DownloadOutcome.Failed("Model file not found (HTTP 404)."))
+        assertThat(checksumOutcome).isEqualTo(DownloadOutcome.Failed("Downloaded file verification failed."))
+    }
+
+    @Test
+    fun `transient IOException while network is available returns Paused`() {
+        val outcome =
+            DownloadOutcomePolicy.evaluate(
+                error = IOException("Socket timeout"),
+                isStopped = false,
+                runAttemptCount = 1,
+                isNetworkAvailable = true,
+            )
+
+        assertThat(outcome).isEqualTo(DownloadOutcome.Paused)
+    }
+
+    @Test
+    fun `400 client error is labeled as request error not server error`() {
+        val outcome =
+            DownloadOutcomePolicy.evaluate(
+                error = ModelDownloadException.HttpError(400),
+                isStopped = false,
+                runAttemptCount = 0,
+                isNetworkAvailable = true,
+            )
+
+        assertThat(outcome).isEqualTo(DownloadOutcome.Failed("Download request error (HTTP 400)."))
+    }
 }

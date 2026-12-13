@@ -298,6 +298,8 @@ class ModelDownloadWorker(
         }
     }
 
+    private fun resolveModelId(): String = inputData.getString(KEY_MODEL_ID) ?: id.toString()
+
     private fun resolveModelName(): String =
         inputData.getString(KEY_MODEL_NAME)
             ?: inputData.getString(KEY_MODEL_ID)?.substringAfterLast("/")
@@ -322,6 +324,7 @@ class ModelDownloadWorker(
         }
 
     private fun createModelPickerPendingIntent(): PendingIntent {
+        val modelId = resolveModelId()
         val deepLinkIntent =
             Intent(
                 Intent.ACTION_VIEW,
@@ -334,7 +337,7 @@ class ModelDownloadWorker(
             }
         return PendingIntent.getActivity(
             applicationContext,
-            0,
+            modelId.hashCode(),
             deepLinkIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
@@ -375,7 +378,7 @@ class ModelDownloadWorker(
 
     private fun clearStatusNotification() {
         try {
-            NotificationManagerCompat.from(applicationContext).cancel(NOTIFICATION_ID_DOWNLOAD_STATUS)
+            NotificationManagerCompat.from(applicationContext).cancel(resolveModelId(), NOTIFICATION_ID_DOWNLOAD_STATUS)
         } catch (e: Exception) {
             Timber.w(e, "ModelDownloadWorker: Failed to clear status notification")
         }
@@ -386,7 +389,7 @@ class ModelDownloadWorker(
         notification: android.app.Notification,
     ) {
         try {
-            NotificationManagerCompat.from(applicationContext).notify(notificationId, notification)
+            NotificationManagerCompat.from(applicationContext).notify(resolveModelId(), notificationId, notification)
         } catch (e: SecurityException) {
             Timber.w(e, "ModelDownloadWorker: Missing notification permission for status notification")
         } catch (e: Exception) {
@@ -496,24 +499,7 @@ class ModelDownloadWorker(
                 .getInstance(applicationContext)
                 .createCancelPendingIntent(id)
 
-        val deepLinkIntent =
-            Intent(
-                Intent.ACTION_VIEW,
-                "codematex://models".toUri(),
-                applicationContext,
-                MainActivity::class.java,
-            ).apply {
-                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                putExtra(MainActivity.EXTRA_TARGET_SCREEN, MainActivity.SCREEN_MODELS)
-            }
-
-        val contentPendingIntent =
-            PendingIntent.getActivity(
-                applicationContext,
-                0,
-                deepLinkIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-            )
+        val contentPendingIntent = createModelPickerPendingIntent()
 
         val notification =
             NotificationCompat

@@ -32,6 +32,9 @@ object DownloadOutcomePolicy {
     /** Matches `WorkInfo.STOP_REASON_CANCELLED_BY_APP` without requiring API-level imports here. */
     const val STOP_REASON_CANCELLED_BY_APP = 1
 
+    /** Matches `WorkInfo.STOP_REASON_CONSTRAINT_CONNECTIVITY` without requiring API-level imports here. */
+    const val STOP_REASON_CONSTRAINT_CONNECTIVITY = 7
+
     fun evaluate(
         error: Throwable?,
         isStopped: Boolean,
@@ -45,13 +48,10 @@ object DownloadOutcomePolicy {
         }
 
         if (isStopped) {
-            if (stopReason == STOP_REASON_CANCELLED_BY_APP) {
-                return DownloadOutcome.Cancelled
-            }
-            return if (!isNetworkAvailable) {
-                DownloadOutcome.Paused
-            } else {
-                DownloadOutcome.Cancelled
+            return when (stopReason) {
+                STOP_REASON_CANCELLED_BY_APP -> DownloadOutcome.Cancelled
+                STOP_REASON_CONSTRAINT_CONNECTIVITY -> DownloadOutcome.Paused
+                else -> if (!isNetworkAvailable) DownloadOutcome.Paused else DownloadOutcome.Cancelled
             }
         }
 
@@ -61,7 +61,10 @@ object DownloadOutcomePolicy {
 
         val effectiveError = error ?: IllegalStateException("Download failed")
         val canRetry =
-            (ModelDownloadWorker.isRetryable(effectiveError) || !isNetworkAvailable) &&
+            (
+                ModelDownloadWorker.isRetryable(effectiveError) ||
+                    (!isNetworkAvailable && effectiveError !is ModelDownloadException)
+            ) &&
                 runAttemptCount < maxRetries
 
         return if (canRetry) {
@@ -80,7 +83,11 @@ object DownloadOutcomePolicy {
                 when (error.responseCode) {
                     401, 403 -> "Access denied (HTTP ${error.responseCode}). Check model permissions."
                     404 -> "Model file not found (HTTP 404)."
-                    else -> "Server error (HTTP ${error.responseCode})."
+                    408 -> "Request timed out (HTTP 408)."
+                    429 -> "Rate limited (HTTP 429). Try again later."
+                    in 400..499 -> "Download request error (HTTP ${error.responseCode})."
+                    in 500..599 -> "Server error (HTTP ${error.responseCode})."
+                    else -> "HTTP error (${error.responseCode})."
                 }
             }
 
