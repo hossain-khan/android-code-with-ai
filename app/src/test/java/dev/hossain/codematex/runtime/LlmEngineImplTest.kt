@@ -646,6 +646,153 @@ class LlmEngineImplTest {
         }
 
     @Test
+    fun `restoreHistory keeps the legacy prompt byte-identical when nothing is dropped`() =
+        runEngineTest {
+            val fakeEngine = FakeInferenceEngine()
+            val fakeConversation = FakeInferenceConversation()
+            factory.addSession(factory.createFakeSession(fakeEngine, fakeConversation, LlmEngine.Backend.CPU))
+            engine.initialize(
+                modelPath = "/data/model.bin",
+                backend = LlmEngine.Backend.CPU,
+                config = ModelConfig(maxTokens = 8192),
+            )
+
+            val messages = listOf(ChatMessage.User("Hello"), ChatMessage.Agent("Hi there"))
+            lateinit var result: HistoryRestoreResult
+            val job = launch { result = engine.restoreHistory(messages) }
+
+            val expectedPrompt =
+                "Here is the prior conversation context. Do not respond to this message, just acknowledge it internally:\n\n" +
+                    "User: Hello\n\n" +
+                    "Assistant: Hi there\n\n" +
+                    "--- End of prior conversation ---"
+            assertThat(fakeConversation.sentMessages.single().input).isEqualTo(expectedPrompt)
+            fakeConversation.sentMessages
+                .single()
+                .callback
+                .onDone()
+            job.join()
+
+            assertThat(result.droppedMessageCount).isEqualTo(0)
+            assertThat(result.restoredMessageCount).isEqualTo(2)
+        }
+
+    @Test
+    fun `restoreHistory drops old turns and stays under the context budget`() =
+        runEngineTest {
+            val fakeEngine = FakeInferenceEngine()
+            val fakeConversation = FakeInferenceConversation()
+            factory.addSession(factory.createFakeSession(fakeEngine, fakeConversation, LlmEngine.Backend.CPU))
+            engine.initialize(
+                modelPath = "/data/model.bin",
+                backend = LlmEngine.Backend.CPU,
+                config = ModelConfig(maxTokens = 1024),
+            )
+
+            val messages =
+                (1..200).flatMap { index ->
+                    listOf(
+                        ChatMessage.User("question $index " + "x".repeat(120)),
+                        ChatMessage.Agent("answer $index " + "y".repeat(120)),
+                    )
+                }
+            lateinit var result: HistoryRestoreResult
+            val job = launch { result = engine.restoreHistory(messages) }
+
+            val sentPrompt = fakeConversation.sentMessages.single().input
+            fakeConversation.sentMessages
+                .single()
+                .callback
+                .onDone()
+            job.join()
+
+            // 60% of 1024 tokens is the ceiling for the whole seeded prompt.
+            val promptTokens =
+                dev.hossain.codematex.util.TokenEstimator
+                    .estimateTokens(sentPrompt)
+            assertThat(promptTokens).isAtMost((1024 * HistoryBudgeter.DEFAULT_BUDGET_RATIO).toInt())
+
+            assertThat(result.droppedMessageCount).isGreaterThan(0)
+            assertThat(result.restoredMessageCount).isLessThan(messages.size)
+            assertThat(sentPrompt).contains("earlier messages omitted")
+            assertThat(sentPrompt).contains("question 200")
+            assertThat(sentPrompt).doesNotContain("question 1 ")
+        }
+
+    @Test
+    fun `restoreHistory sends no prompt and reports everything dropped when the budget is unusable`() =
+        runEngineTest {
+            val fakeEngine = FakeInferenceEngine()
+            val fakeConversation = FakeInferenceConversation()
+            factory.addSession(factory.createFakeSession(fakeEngine, fakeConversation, LlmEngine.Backend.CPU))
+            engine.initialize(
+                modelPath = "/data/model.bin",
+                backend = LlmEngine.Backend.CPU,
+                config = ModelConfig(maxTokens = 1),
+            )
+
+            val result = engine.restoreHistory(listOf(ChatMessage.User("hello")))
+
+            assertThat(result.restoredMessageCount).isEqualTo(0)
+            assertThat(result.droppedMessageCount).isEqualTo(1)
+            assertThat(fakeConversation.sentMessages).isEmpty()
+
+            // The conversation stays usable for the next turn.
+            val job = launch { engine.runInference("next") { _, _ -> } }
+            assertThat(fakeConversation.sentMessages).hasSize(1)
+            fakeConversation.sentMessages
+                .single()
+                .callback
+                .onDone()
+            job.join()
+        }
+
+    @Test
+    fun `budgeted restore retries on the fallback backend with the omitted marker`() =
+        runEngineTest {
+            val gpuEngine = FakeInferenceEngine()
+            val gpuConversation = FakeInferenceConversation()
+            val cpuEngine = FakeInferenceEngine()
+            val cpuConversation = FakeInferenceConversation()
+            factory.addSession(factory.createFakeSession(gpuEngine, gpuConversation, LlmEngine.Backend.GPU))
+            factory.addSession(factory.createFakeSession(cpuEngine, cpuConversation, LlmEngine.Backend.CPU))
+            engine.initialize(
+                modelPath = "/data/model.bin",
+                backend = LlmEngine.Backend.GPU,
+                config = ModelConfig(maxTokens = 1024),
+            )
+
+            val messages =
+                (1..120).flatMap { index ->
+                    listOf(
+                        ChatMessage.User("q$index " + "x".repeat(80)),
+                        ChatMessage.Agent("a$index " + "y".repeat(80)),
+                    )
+                }
+            lateinit var result: HistoryRestoreResult
+            val job = launch { result = engine.restoreHistory(messages) }
+
+            gpuConversation.sentMessages.single().callback.onError(
+                com.google.ai.edge.litertlm
+                    .LiteRtLmJniException("GPU failed"),
+            )
+
+            // The retry runs the same budgeted plan on the fallback session.
+            val retriedMessage = cpuConversation.sentMessages.single()
+            retriedMessage.callback.onDone()
+            job.join()
+
+            assertThat(engine.getActiveBackend()).isEqualTo(LlmEngine.Backend.CPU)
+            val retriedPrompt = retriedMessage.input
+            assertThat(retriedPrompt).contains("earlier messages omitted")
+            assertThat(result.droppedMessageCount).isGreaterThan(0)
+            val promptTokens =
+                dev.hossain.codematex.util.TokenEstimator
+                    .estimateTokens(retriedPrompt)
+            assertThat(promptTokens).isAtMost((1024 * HistoryBudgeter.DEFAULT_BUDGET_RATIO).toInt())
+        }
+
+    @Test
     fun `restoreHistory seeds context through conversation`() =
         runEngineTest {
             val fakeEngine = FakeInferenceEngine()
