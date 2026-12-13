@@ -142,9 +142,18 @@ class SummarizationContextCompactor(
             llmEngine.resetConversation(systemInstruction, modelConfig)
             val turnsToRestore = HistoryBudgeter.messagesAfter(messages, compactedAfterMessageId)
             val restoreResult = llmEngine.restoreHistory(turnsToRestore, priorSummary = priorSummary)
+            val updatedBoundaryId =
+                if (restoreResult.droppedMessageCount > 0) {
+                    val conversationTurns = turnsToRestore.filter { it is ChatMessage.User || it is ChatMessage.Agent }
+                    conversationTurns.dropLast(restoreResult.restoredMessageCount).lastOrNull()?.id
+                        ?: compactedAfterMessageId
+                } else {
+                    compactedAfterMessageId
+                }
             CompactionOutcome.Truncated(
                 retainedMessageCount = restoreResult.restoredMessageCount,
                 droppedMessageCount = restoreResult.droppedMessageCount,
+                compactedAfterMessageId = updatedBoundaryId,
             )
         } catch (e: CancellationException) {
             throw e

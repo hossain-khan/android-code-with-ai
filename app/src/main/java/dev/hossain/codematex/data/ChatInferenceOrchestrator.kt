@@ -304,8 +304,11 @@ class DefaultChatInferenceOrchestrator(
                 }
 
             val persistedSession = sessionId?.let { sessionRepository.getSession(it) }
-            val sessionCompactedSummary = persistedSession?.compactedSummary
-            val sessionCompactedAfterMessageId = persistedSession?.compactedAfterMessageId
+            val isReinitializingUnsavedChat = sessionId == null && existingMessages.isNotEmpty() && activeSessionId == null
+            val sessionCompactedSummary =
+                if (isReinitializingUnsavedChat) activeCompactedSummary else persistedSession?.compactedSummary
+            val sessionCompactedAfterMessageId =
+                if (isReinitializingUnsavedChat) activeCompactedAfterMessageId else persistedSession?.compactedAfterMessageId
 
             loadModelAndRestoreHistory(
                 model = model,
@@ -403,10 +406,25 @@ class DefaultChatInferenceOrchestrator(
                 priorSummary = activeCompactedSummary,
                 compactedAfterMessageId = activeCompactedAfterMessageId,
             )
-        if (outcome is CompactionOutcome.Summarized) {
-            activeCompactedSummary = outcome.summary
-            activeCompactedAfterMessageId = outcome.compactedAfterMessageId
-            activeMessages = messages
+        when (outcome) {
+            is CompactionOutcome.Summarized -> {
+                activeCompactedSummary = outcome.summary
+                activeCompactedAfterMessageId = outcome.compactedAfterMessageId
+                activeMessages = messages
+            }
+
+            is CompactionOutcome.Truncated -> {
+                if (outcome.compactedAfterMessageId != null) {
+                    activeCompactedAfterMessageId = outcome.compactedAfterMessageId
+                }
+                activeMessages = messages
+            }
+
+            CompactionOutcome.NotNeeded,
+            is CompactionOutcome.Failed,
+            -> {
+                // Keep existing metadata unchanged.
+            }
         }
         return outcome
     }

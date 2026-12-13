@@ -28,6 +28,7 @@ sealed interface CompactionOutcome {
     data class Truncated(
         val retainedMessageCount: Int,
         val droppedMessageCount: Int,
+        val compactedAfterMessageId: String? = null,
     ) : CompactionOutcome
 
     /** Compaction could not complete because resetting or reseeding the engine failed. */

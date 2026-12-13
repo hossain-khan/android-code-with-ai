@@ -373,7 +373,6 @@ class ChatPresenter(
                                                 Timber.d(
                                                     "ChatPresenter: Inference completed. $finalThroughput (total tokens: ${throughputTracker.currentTokenCount})",
                                                 )
-                                                requestReinitIfConfigChanged()
 
                                                 if (screen.saveToHistory) {
                                                     // Save session message history in an independent try-catch block
@@ -460,7 +459,7 @@ class ChatPresenter(
                                 if (turnCompletedNormally) {
                                     isPreparing = true
                                     try {
-                                        when (chatInferenceOrchestrator.compactIfNeeded(messages)) {
+                                        when (val outcome = chatInferenceOrchestrator.compactIfNeeded(messages)) {
                                             is CompactionOutcome.Summarized -> {
                                                 val dividerText = SummarizationContextCompactor.COMPACTION_DIVIDER_TEXT
                                                 if ((messages.lastOrNull() as? ChatMessage.System)?.info != dividerText) {
@@ -491,6 +490,26 @@ class ChatPresenter(
 
                                             is CompactionOutcome.Truncated -> {
                                                 refreshContextUsage()
+                                                if (screen.saveToHistory && outcome.compactedAfterMessageId != null) {
+                                                    try {
+                                                        val (summary, afterId) = chatInferenceOrchestrator.getCompactionMetadata()
+                                                        currentSessionId =
+                                                            sessionRepository.saveSession(
+                                                                topic = screen.topic,
+                                                                messages = messages,
+                                                                sessionId = currentSessionId,
+                                                                modelUsed = modelName,
+                                                                compactedSummary = summary,
+                                                                compactedAfterMessageId = afterId,
+                                                            )
+                                                        saveErrorMessage = null
+                                                    } catch (e: CancellationException) {
+                                                        throw e
+                                                    } catch (e: Exception) {
+                                                        Timber.e(e, "ChatPresenter: Failed to save truncated session")
+                                                        saveErrorMessage = e.message ?: "Failed to save conversation"
+                                                    }
+                                                }
                                             }
 
                                             CompactionOutcome.NotNeeded,
@@ -506,6 +525,8 @@ class ChatPresenter(
                                     } finally {
                                         isPreparing = false
                                     }
+                                    // Defer any pending config-change reinit until after compaction completes.
+                                    requestReinitIfConfigChanged()
                                 }
                             }
                         inferenceJob = job

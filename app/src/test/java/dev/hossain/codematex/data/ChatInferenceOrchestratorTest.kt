@@ -743,6 +743,42 @@ class ChatInferenceOrchestratorTest {
             assertThat(fakeEngine.resetCalls).isEqualTo(0)
         }
 
+    @Test
+    fun `reinitializing unsaved chat preserves in-memory compaction metadata`() =
+        runTest {
+            val m1 = ChatMessage.User("Old Q", id = "u1")
+            val m2 = ChatMessage.Agent("Old A", id = "a1")
+            val m3 = ChatMessage.User("New Q", id = "u2")
+            val m4 = ChatMessage.Agent("New A", id = "a2")
+            fakeEngine.isInitializedValue = true
+            fakeEngine.maxContextTokensValue = 2000
+            fakeEngine.currentTokenCountValue = 1600
+            fakeEngine.responseTokens = listOf("Compacted summary")
+            val orchestrator = createOrchestrator()
+
+            orchestrator.initialize(
+                model = testModel(),
+                topic = CodingTopic.KOTLIN,
+                sessionId = null,
+                existingMessages = emptyList(),
+            )
+            // Compact unsaved session with low headroom to record a truncation boundary.
+            fakeEngine.currentTokenCountValue = 1920
+            fakeEngine.restoreMessageLimit = 2
+            orchestrator.compactIfNeeded(listOf(m1, m2, m3, m4))
+
+            // Reinitialize the same unsaved chat (sessionId == null, existingMessages non-empty).
+            fakeEngine.restoreMessageLimit = Int.MAX_VALUE
+            orchestrator.initialize(
+                model = testModel(),
+                topic = CodingTopic.KOTLIN,
+                sessionId = null,
+                existingMessages = listOf(m1, m2, m3, m4),
+            )
+
+            assertThat(fakeEngine.restoredMessages.last()).containsExactly(m3, m4).inOrder()
+        }
+
     /** Drops the post-turn usage snapshot so assertions can focus on streaming events. */
     private suspend fun Flow<ChatInferenceEvent>.withoutContextUsage(): List<ChatInferenceEvent> =
         filterNot { it is ChatInferenceEvent.ContextUsageUpdated }.toList()

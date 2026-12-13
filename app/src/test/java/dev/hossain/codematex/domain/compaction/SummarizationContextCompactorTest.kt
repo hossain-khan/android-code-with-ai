@@ -90,7 +90,13 @@ class SummarizationContextCompactorTest {
 
             val outcome = compactor.compactIfNeeded(sampleMessages, "System", ModelConfig())
 
-            assertThat(outcome).isEqualTo(CompactionOutcome.Truncated(retainedMessageCount = 2, droppedMessageCount = 4))
+            assertThat(outcome).isEqualTo(
+                CompactionOutcome.Truncated(
+                    retainedMessageCount = 2,
+                    droppedMessageCount = 4,
+                    compactedAfterMessageId = "a2",
+                ),
+            )
             assertThat(fakeEngine.runInferenceCalls).isEqualTo(0)
             assertThat(fakeEngine.resetCalls).isEqualTo(1)
             assertThat(fakeEngine.restoreHistoryCalls).isEqualTo(1)
@@ -112,7 +118,13 @@ class SummarizationContextCompactorTest {
 
             val outcome = compactor.compactIfNeeded(sampleMessages, "System", ModelConfig())
 
-            assertThat(outcome).isEqualTo(CompactionOutcome.Truncated(retainedMessageCount = 4, droppedMessageCount = 2))
+            assertThat(outcome).isEqualTo(
+                CompactionOutcome.Truncated(
+                    retainedMessageCount = 4,
+                    droppedMessageCount = 2,
+                    compactedAfterMessageId = "a1",
+                ),
+            )
             assertThat(fakeEngine.runInferenceCalls).isEqualTo(1)
             assertThat(fakeEngine.resetCalls).isEqualTo(1)
             assertThat(fakeEngine.restoreHistoryCalls).isEqualTo(1)
@@ -133,7 +145,13 @@ class SummarizationContextCompactorTest {
 
             val outcome = compactor.compactIfNeeded(sampleMessages, "System", ModelConfig())
 
-            assertThat(outcome).isEqualTo(CompactionOutcome.Truncated(retainedMessageCount = 4, droppedMessageCount = 2))
+            assertThat(outcome).isEqualTo(
+                CompactionOutcome.Truncated(
+                    retainedMessageCount = 4,
+                    droppedMessageCount = 2,
+                    compactedAfterMessageId = "a1",
+                ),
+            )
             assertThat(fakeEngine.resetCalls).isEqualTo(1)
             assertThat(fakeEngine.restoreHistoryCalls).isEqualTo(1)
         }
@@ -175,7 +193,13 @@ class SummarizationContextCompactorTest {
                     compactedAfterMessageId = "a1",
                 )
 
-            assertThat(outcome).isEqualTo(CompactionOutcome.Truncated(retainedMessageCount = 4, droppedMessageCount = 0))
+            assertThat(outcome).isEqualTo(
+                CompactionOutcome.Truncated(
+                    retainedMessageCount = 4,
+                    droppedMessageCount = 0,
+                    compactedAfterMessageId = "a1",
+                ),
+            )
             assertThat(fakeEngine.restoredSummaries.single()).isEqualTo("Earlier summary")
             assertThat(fakeEngine.restoredMessages.single().map { it.id }).containsExactly("u2", "a2", "u3", "a3").inOrder()
         }
