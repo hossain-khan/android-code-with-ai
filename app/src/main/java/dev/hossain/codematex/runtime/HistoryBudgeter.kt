@@ -46,7 +46,7 @@ object HistoryBudgeter {
     fun omittedLine(droppedMessageCount: Int): String = OMITTED_LINE_TEMPLATE.format(droppedMessageCount)
 
     /**
-     * Selects the newest messages that fit within [maxTokens] `*` [budgetRatio].
+     * Selects the newest messages that fit within [maxTokens] times [budgetRatio].
      *
      * @param systemPrompt System instruction already attached to the conversation, if any.
      * @param messages Full chat history in chronological order.
@@ -64,6 +64,8 @@ object HistoryBudgeter {
         if (maxTokens <= 0) return HistoryRestorePlan(conversation, 0)
 
         val budget = (maxTokens * budgetRatio).toInt()
+        // Reserve the omitted line against the full history size. That is an upper bound, so the
+        // budget stays conservative even when fewer messages are eventually dropped.
         val overheadTokens =
             estimateRestoreOverhead(systemPrompt = systemPrompt) +
                 TokenEstimator.estimateTokens(OMITTED_LINE_TEMPLATE.format(conversation.size))
@@ -87,10 +89,10 @@ object HistoryBudgeter {
 
             if (isNewestUnit && usedTokens + unitTokens > budget) {
                 // Always keep the newest turn, shrinking it if it alone is too large.
-                val trimmed = trimUnitToBudget(unit, availableTokens = budget - usedTokens)
-                if (trimmed.isNotEmpty()) {
-                    kept.addFirst(trimmed)
-                    truncated = true
+                val trim = trimUnitToBudget(unit, availableTokens = budget - usedTokens)
+                if (trim.messages.isNotEmpty()) {
+                    kept.addFirst(trim.messages)
+                    truncated = trim.didTruncate
                 }
                 break
             }
@@ -151,9 +153,10 @@ object HistoryBudgeter {
     private fun trimUnitToBudget(
         unit: List<ChatMessage>,
         availableTokens: Int,
-    ): List<ChatMessage> {
+    ): TrimmedUnit {
         var remainingTokens = availableTokens.coerceAtLeast(0)
         val trimmed = mutableListOf<ChatMessage>()
+        var didTruncate = false
 
         for (message in unit) {
             val messageTokens = estimateMessageTokens(message)
@@ -169,11 +172,18 @@ object HistoryBudgeter {
             if (maxChars <= 0) break
 
             trimmed.add(message.truncateContent(maxChars))
+            didTruncate = true
             remainingTokens = 0
         }
 
-        return trimmed
+        return TrimmedUnit(trimmed, didTruncate)
     }
+
+    /** Messages kept from a trimmed unit, plus whether any message text was actually shortened. */
+    private data class TrimmedUnit(
+        val messages: List<ChatMessage>,
+        val didTruncate: Boolean,
+    )
 
     private fun ChatMessage.truncateContent(maxChars: Int): ChatMessage =
         when (this) {

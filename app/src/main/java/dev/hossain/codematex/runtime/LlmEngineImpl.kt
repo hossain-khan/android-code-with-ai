@@ -451,13 +451,11 @@ class LlmEngineImpl(
                 resetConversationLocked(currentSystemInstruction, currentConfig)
             }
 
-            val priorMessages = messages.filter { it is ChatMessage.User || it is ChatMessage.Agent }
-            if (priorMessages.isEmpty()) return@withLock HistoryRestoreResult(0, 0)
-
+            // HistoryBudgeter owns the User/Agent filtering rule; pass the raw history through.
             val plan =
                 HistoryBudgeter.selectForRestore(
                     systemPrompt = currentSystemInstruction,
-                    messages = priorMessages,
+                    messages = messages,
                     maxTokens = currentMaxTokens ?: 0,
                 )
             if (plan.droppedMessageCount > 0) {
@@ -465,7 +463,7 @@ class LlmEngineImpl(
                     "LlmEngineImpl [HISTORY_RESTORE_BUDGET]: Dropped %d of %d messages to fit %d tokens" +
                         if (plan.truncatedNewestMessage) " (newest message truncated)" else "",
                     plan.droppedMessageCount,
-                    priorMessages.size,
+                    plan.messages.size + plan.droppedMessageCount,
                     currentMaxTokens ?: 0,
                 )
             }
