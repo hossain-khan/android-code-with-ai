@@ -64,6 +64,14 @@ class LlmEngineImpl(
     private var isConversationCancelled = false
     private val isExecutingInference = AtomicBoolean(false)
 
+    /** Last successfully read native token count, used when [engineMutex] is busy. */
+    @Volatile
+    private var lastKnownTokenCount: Int? = null
+
+    /** `maxNumTokens` the active engine was created with, or `null` when unloaded. */
+    @Volatile
+    private var currentMaxTokens: Int? = null
+
     /**
      * Serializes all engine operations. LiteRT-LM does not support concurrent
      * [sendMessageAsync] calls on the same [com.google.ai.edge.litertlm.Conversation];
@@ -73,6 +81,21 @@ class LlmEngineImpl(
     private val engineMutex = Mutex()
 
     override fun getActiveBackend(): LlmEngine.Backend? = activeBackend
+
+    override fun currentTokenCount(): Int? {
+        if (!engineMutex.tryLock()) {
+            // Another operation owns the lock (streaming, reset, or cleanup); never block a UI
+            // caller and never read native state that cleanup may be freeing right now.
+            return lastKnownTokenCount
+        }
+        return try {
+            readTokenCountLocked()
+        } finally {
+            engineMutex.unlock()
+        }
+    }
+
+    override fun maxContextTokens(): Int? = currentMaxTokens
 
     override fun isInitialized(): Boolean = engine != null
 
@@ -103,6 +126,7 @@ class LlmEngineImpl(
             Timber.d("LlmEngineImpl [IN_MEMORY_REUSE]: Reusing already loaded in-memory engine for modelPath=$modelPath")
             currentSystemInstruction = systemInstruction
             currentConfig = config
+            currentMaxTokens = config.maxTokens
             resetConversationLocked(systemInstruction, config)
             return@withLock
         }
@@ -125,6 +149,7 @@ class LlmEngineImpl(
         currentModelPath = modelPath
         currentSystemInstruction = systemInstruction
         currentConfig = config
+        currentMaxTokens = config.maxTokens
 
         var session: LlmEngineSession? = null
         try {
@@ -169,6 +194,7 @@ class LlmEngineImpl(
 
         try {
             executeInference(input, onToken)
+            lastKnownTokenCount = readTokenCountLocked()
         } catch (e: CancellationException) {
             isConversationCancelled = true
             Timber.d("LlmEngineImpl: Inference was cancelled by user")
@@ -243,6 +269,8 @@ class LlmEngineImpl(
             engine = session.engine
             conversation = session.conversation
             activeBackend = session.backend
+            // Fallback session starts with an empty context; history is re-seeded by the caller.
+            lastKnownTokenCount = 0
         } catch (e: Throwable) {
             engine = null
             conversation = null
@@ -324,6 +352,22 @@ class LlmEngineImpl(
     }
 
     /**
+     * Reads the live native token count while the caller holds [engineMutex]. Returns `null`
+     * when no conversation exists or the runtime cannot report a count.
+     */
+    private fun readTokenCountLocked(): Int? {
+        val conv = conversation ?: return null
+        return try {
+            conv.getTokenCount().takeIf { it >= 0 }?.also { lastKnownTokenCount = it }
+        } catch (e: Exception) {
+            // The runtime cannot report a count (unsupported model, JNI failure). Never let this
+            // escape: callers use it for telemetry, not for control flow.
+            Timber.w(e, "LlmEngineImpl: Unable to read native token count")
+            null
+        }
+    }
+
+    /**
      * Internal version of [resetConversation] that must be called while already
      * holding [engineMutex]. Used by [initialize] when reusing an in-memory engine.
      */
@@ -341,6 +385,8 @@ class LlmEngineImpl(
         closeQuietly(oldConversation)
         conversation = createConversationLocked(systemInstruction, config)
         isConversationCancelled = false
+        // A fresh conversation starts with an empty context.
+        lastKnownTokenCount = 0
     }
 
     /**
@@ -392,6 +438,7 @@ class LlmEngineImpl(
             while (true) {
                 try {
                     executeRestoreHistory(priorMessages)
+                    lastKnownTokenCount = readTokenCountLocked()
                     return@withLock
                 } catch (e: CancellationException) {
                     throw e
@@ -517,6 +564,8 @@ class LlmEngineImpl(
         activeCallback = null
         isConversationCancelled = false
         isExecutingInference.set(false)
+        lastKnownTokenCount = null
+        currentMaxTokens = null
     }
 
     /**

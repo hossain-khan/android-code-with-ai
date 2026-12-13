@@ -1759,6 +1759,126 @@ class LlmEngineImplTest {
             assertThat(conv2.sentMessages.single().input).isEqualTo("second question")
         }
 
+    @Test
+    fun `currentTokenCount is null before initialization`() =
+        runEngineTest {
+            assertThat(engine.currentTokenCount()).isNull()
+            assertThat(engine.maxContextTokens()).isNull()
+        }
+
+    @Test
+    fun `currentTokenCount returns live native count and maxContextTokens reports configured limit`() =
+        runEngineTest {
+            val fakeEngine = FakeInferenceEngine()
+            val fakeConversation = FakeInferenceConversation().apply { tokenCountValue = 137 }
+            factory.addSession(factory.createFakeSession(fakeEngine, fakeConversation, LlmEngine.Backend.CPU))
+
+            engine.initialize(
+                modelPath = "/models/model.bin",
+                backend = LlmEngine.Backend.CPU,
+                config = ModelConfig(maxTokens = 4096),
+            )
+
+            assertThat(engine.maxContextTokens()).isEqualTo(4096)
+            assertThat(engine.currentTokenCount()).isEqualTo(137)
+        }
+
+    @Test
+    fun `currentTokenCount updates after a completed turn`() =
+        runEngineTest {
+            val fakeEngine = FakeInferenceEngine()
+            val fakeConversation = FakeInferenceConversation()
+            factory.addSession(factory.createFakeSession(fakeEngine, fakeConversation, LlmEngine.Backend.CPU))
+            engine.initialize(modelPath = "/models/model.bin", backend = LlmEngine.Backend.CPU)
+
+            val inferenceJob =
+                launch {
+                    engine.runInference("hello") { _, _ -> }
+                }
+            fakeConversation.tokenCountValue = 256
+            fakeConversation.sentMessages
+                .single()
+                .callback
+                .onDone()
+            inferenceJob.join()
+
+            assertThat(engine.currentTokenCount()).isEqualTo(256)
+        }
+
+    @Test
+    fun `currentTokenCount returns null when native count is unavailable`() =
+        runEngineTest {
+            val fakeEngine = FakeInferenceEngine()
+            val fakeConversation = FakeInferenceConversation().apply { tokenCountValue = -1 }
+            factory.addSession(factory.createFakeSession(fakeEngine, fakeConversation, LlmEngine.Backend.CPU))
+            engine.initialize(modelPath = "/models/model.bin", backend = LlmEngine.Backend.CPU)
+
+            assertThat(engine.currentTokenCount()).isNull()
+        }
+
+    @Test
+    fun `currentTokenCount returns null instead of crashing when native call throws`() =
+        runEngineTest {
+            val fakeEngine = FakeInferenceEngine()
+            val fakeConversation =
+                FakeInferenceConversation().apply { tokenCountToThrow = IllegalStateException("jni failure") }
+            factory.addSession(factory.createFakeSession(fakeEngine, fakeConversation, LlmEngine.Backend.CPU))
+            engine.initialize(modelPath = "/models/model.bin", backend = LlmEngine.Backend.CPU)
+
+            assertThat(engine.currentTokenCount()).isNull()
+        }
+
+    @Test
+    fun `currentTokenCount serves the last known value while inference holds the engine lock`() =
+        runTest {
+            val testFactory = FakeLlmEngineFactory()
+            val testEngine = LlmEngineImpl(testFactory, StandardTestDispatcher(testScheduler))
+            val fakeEngine = FakeInferenceEngine()
+            val fakeConversation = FakeInferenceConversation().apply { tokenCountValue = 42 }
+            testFactory.addSession(testFactory.createFakeSession(fakeEngine, fakeConversation, LlmEngine.Backend.CPU))
+            testEngine.initialize(modelPath = "/models/model.bin", backend = LlmEngine.Backend.CPU)
+
+            assertThat(testEngine.currentTokenCount()).isEqualTo(42)
+
+            // A streaming turn holds engineMutex, so the reader must fall back without blocking.
+            fakeConversation.tokenCountValue = 999
+            val inferenceJob = launch { testEngine.runInference("hello") { _, _ -> } }
+            runCurrent()
+
+            assertThat(testEngine.currentTokenCount()).isEqualTo(42)
+
+            fakeConversation.sentMessages
+                .single()
+                .callback
+                .onDone()
+            advanceUntilIdle()
+            inferenceJob.join()
+
+            assertThat(testEngine.currentTokenCount()).isEqualTo(999)
+        }
+
+    @Test
+    fun `resetConversation and cleanup reset the reported token counts`() =
+        runEngineTest {
+            val fakeEngine = FakeInferenceEngine()
+            val fakeConversation = FakeInferenceConversation().apply { tokenCountValue = 512 }
+            factory.addSession(factory.createFakeSession(fakeEngine, fakeConversation, LlmEngine.Backend.CPU))
+            engine.initialize(
+                modelPath = "/models/model.bin",
+                backend = LlmEngine.Backend.CPU,
+                config = ModelConfig(maxTokens = 2048),
+            )
+            assertThat(engine.currentTokenCount()).isEqualTo(512)
+
+            engine.resetConversation(config = ModelConfig(maxTokens = 2048))
+            assertThat(engine.currentTokenCount()).isEqualTo(0)
+            assertThat(engine.maxContextTokens()).isEqualTo(2048)
+
+            engine.cleanup()
+            assertThat(engine.currentTokenCount()).isNull()
+            assertThat(engine.maxContextTokens()).isNull()
+        }
+
     private fun textMessage(text: String): Message {
         val content =
             Content

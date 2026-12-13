@@ -18,6 +18,47 @@ import java.util.concurrent.TimeUnit
  */
 class InferenceEngineTest {
     @Test
+    fun `DefaultInferenceConversation reports native token count when available`() {
+        val conversation =
+            DefaultInferenceConversation(
+                sendAction = { _, _ -> },
+                cancelAction = {},
+                closeAction = {},
+                tokenCountAction = { 128 },
+            )
+
+        assertThat(conversation.getTokenCount()).isEqualTo(128)
+    }
+
+    @Test
+    fun `DefaultInferenceConversation reports unavailable when native token count throws`() {
+        val conversation =
+            DefaultInferenceConversation(
+                sendAction = { _, _ -> },
+                cancelAction = {},
+                closeAction = {},
+                tokenCountAction = { throw IllegalStateException("native failure") },
+            )
+
+        assertThat(conversation.getTokenCount()).isEqualTo(TOKEN_COUNT_UNAVAILABLE)
+    }
+
+    @Test
+    fun `DefaultInferenceConversation reports unavailable when closed`() {
+        val conversation =
+            DefaultInferenceConversation(
+                sendAction = { _, _ -> },
+                cancelAction = {},
+                closeAction = {},
+                tokenCountAction = { 64 },
+            )
+
+        conversation.close()
+
+        assertThat(conversation.getTokenCount()).isEqualTo(TOKEN_COUNT_UNAVAILABLE)
+    }
+
+    @Test
     fun `DefaultInferenceConversation forwards sendMessageAsync when open`() {
         var sentInput: String? = null
         var callbackReceived: MessageCallback? = null
