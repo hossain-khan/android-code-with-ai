@@ -84,9 +84,12 @@
             2. Hardware Acceleration: Declaring 'libOpenCL.so' and 'libvndksupport.so' allows LiteRT's GPU
                delegate to access vendor OpenCL drivers on supported chipsets (Qualcomm Snapdragon Adreno,
                MediaTek / Samsung Exynos Mali).
-            3. Graceful Fallback: Setting android:required="false" is mandatory so that devices without
-               OpenCL drivers (e.g., Google Pixel Tensor devices utilizing Vulkan/WebGPU, or Emulators)
-               can still install and run the app without package installation rejection.
+            3. Pixel & Automotive Variants: Since Android 12, apps must declare each vendor OpenCL ICD
+               library explicitly before dlopen() can load it. Pixel 6 (Android 12L) and Pixel 7 (Android 13)
+               ship 'libOpenCL-pixel.so', and Android Automotive / car targets ship 'libOpenCL-car.so'.
+            4. Graceful Fallback: Setting android:required="false" is mandatory so that devices without
+               any of these OpenCL drivers (e.g., Emulators) can still install and run the app without
+               package installation rejection.
             
             Official Documentation & Sources:
             - Android Native Libraries Manifest Guide:
@@ -97,9 +100,17 @@
               https://ai.google.dev/edge/litert
             - Google AI Edge LiteRT-LM Repository:
               https://github.com/google-ai-edge/LiteRT-LM
+            - Upstream Gallery Pixel 6/7 OpenCL Fix:
+              https://github.com/google-ai-edge/gallery/commit/10578161
         -->
         <uses-native-library
             android:name="libOpenCL.so"
+            android:required="false" />
+        <uses-native-library
+            android:name="libOpenCL-pixel.so"
+            android:required="false" />
+        <uses-native-library
+            android:name="libOpenCL-car.so"
             android:required="false" />
         <uses-native-library
             android:name="libvndksupport.so"
