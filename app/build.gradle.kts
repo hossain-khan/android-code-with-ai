@@ -123,6 +123,16 @@ android {
         // Required for circuit-test when running presenter unit tests on the JVM.
         // See https://slackhq.github.io/circuit/testing/#installation
         unitTests.isReturnDefaultValues = true
+
+        managedDevices {
+            localDevices {
+                create("pixel6Api35") {
+                    device = "Pixel 6"
+                    apiLevel = 35
+                    systemImageSource = "aosp-atd"
+                }
+            }
+        }
     }
 }
 
