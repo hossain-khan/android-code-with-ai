@@ -1,5 +1,6 @@
 package dev.hossain.codematex.data.repository.course
 
+import dev.hossain.codematex.data.model.CourseSource
 import dev.hossain.codematex.data.model.LearningChapter
 import dev.hossain.codematex.data.model.LearningCourse
 import dev.hossain.codematex.data.model.LearningLesson
@@ -26,6 +27,12 @@ object KotlinTourBeginnerCourseContent {
                 The official beginner tour of Kotlin from JetBrains. Grasp the fundamentals: variables, basic types, collections, control flow, functions, classes, and null safety.
                 """.trimIndent(),
             version = 1,
+            source =
+                CourseSource(
+                    label = "Official • JetBrains",
+                    sourceUrl = "https://github.com/JetBrains/kotlin-web-site",
+                    isOfficial = true,
+                ),
             chapters =
                 listOf(
                     chapter(

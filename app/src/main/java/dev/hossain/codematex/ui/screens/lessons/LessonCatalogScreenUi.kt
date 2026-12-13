@@ -72,6 +72,7 @@ import dev.hossain.codematex.ui.animation.CourseProgressSharedKey
 import dev.hossain.codematex.ui.animation.CourseTitleSharedKey
 import dev.hossain.codematex.ui.animation.sharedBoundsNav
 import dev.hossain.codematex.ui.animation.sharedElementNav
+import dev.hossain.codematex.ui.component.CourseSourceBadge
 import dev.hossain.codematex.ui.component.TooltipIconButton
 import dev.hossain.codematex.ui.component.accessibleFocusOutline
 import dev.hossain.codematex.ui.component.adaptiveScrollbar
@@ -275,6 +276,7 @@ private fun CourseCard(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -297,7 +299,11 @@ private fun CourseCard(
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = visualInfo.accentColor,
+                    modifier = Modifier.weight(1f),
                 )
+                course.source?.let { source ->
+                    CourseSourceBadge(source = source)
+                }
             }
             Text(
                 text = course.title,

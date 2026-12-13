@@ -3,6 +3,13 @@ package dev.hossain.codematex.data.model
 import androidx.compose.runtime.Immutable
 
 @Immutable
+data class CourseSource(
+    val label: String,
+    val sourceUrl: String,
+    val isOfficial: Boolean,
+)
+
+@Immutable
 data class LearningCourse(
     val id: String,
     val language: String,
@@ -10,6 +17,7 @@ data class LearningCourse(
     val description: String,
     val version: Int,
     val chapters: List<LearningChapter>,
+    val source: CourseSource? = null,
 ) {
     val lessonCount: Int
         get() = chapters.sumOf { it.lessons.size }

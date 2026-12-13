@@ -1,5 +1,6 @@
 package dev.hossain.codematex.data.repository.course
 
+import dev.hossain.codematex.data.model.CourseSource
 import dev.hossain.codematex.data.model.LearningChapter
 import dev.hossain.codematex.data.model.LearningCourse
 import dev.hossain.codematex.data.model.LearningLesson
@@ -28,6 +29,12 @@ object RustByExampleCourseContent {
             title = "Rust by Example",
             description = "A complete collection of runnable examples illustrating Rust concepts and the standard library.",
             version = 1,
+            source =
+                CourseSource(
+                    label = "Official • Rust",
+                    sourceUrl = "https://github.com/rust-lang/rust-by-example",
+                    isOfficial = true,
+                ),
             chapters =
                 listOf(
                     chapter(

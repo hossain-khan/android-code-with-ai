@@ -292,6 +292,7 @@ def generate_course_content(
     lines = []
     lines.append("package dev.hossain.codematex.data.repository.course")
     lines.append("")
+    lines.append("import dev.hossain.codematex.data.model.CourseSource")
     lines.append("import dev.hossain.codematex.data.model.LearningChapter")
     lines.append("import dev.hossain.codematex.data.model.LearningCourse")
     lines.append("import dev.hossain.codematex.data.model.LearningLesson")
@@ -319,6 +320,12 @@ def generate_course_content(
         lines.append(f"                {d_line.strip()}")
     lines.append('                """.trimIndent(),')
     lines.append("            version = 1,")
+    lines.append("            source =")
+    lines.append("                CourseSource(")
+    lines.append('                    label = "Official • JetBrains",')
+    lines.append('                    sourceUrl = "https://github.com/JetBrains/kotlin-web-site",')
+    lines.append("                    isOfficial = true,")
+    lines.append("                ),")
     lines.append("            chapters =")
     lines.append("                listOf(")
 
