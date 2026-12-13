@@ -15,6 +15,15 @@ class FakeInferenceConversation(
     var cancelled = false
     var closed = false
 
+    /** Value returned by [getTokenCount]; set to a negative number to simulate a native failure. */
+    var tokenCountValue: Int = 0
+    var tokenCountToThrow: Throwable? = null
+
+    override fun getTokenCount(): Int {
+        tokenCountToThrow?.let { throw it }
+        return tokenCountValue
+    }
+
     override fun sendMessageAsync(
         input: String,
         callback: MessageCallback,

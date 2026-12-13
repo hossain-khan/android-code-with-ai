@@ -91,6 +91,23 @@ interface LlmEngine {
     suspend fun cleanup()
 
     /**
+     * Returns the number of tokens currently held in the active conversation's context, or
+     * `null` when there is no conversation or the native count is unavailable.
+     *
+     * This reads the native conversation and therefore acquires [engineMutex] with `tryLock`.
+     * If another operation currently owns the lock (streaming inference, reset, or cleanup), the
+     * last known count is returned instead of blocking the caller. This keeps the read from
+     * racing [cleanup] and freeing native memory mid-read.
+     */
+    fun currentTokenCount(): Int?
+
+    /**
+     * Returns the context window size (`maxNumTokens`) the active engine was created with, or
+     * `null` when no engine is initialized.
+     */
+    fun maxContextTokens(): Int?
+
+    /**
      * Hardware execution acceleration backends supported by the on-device runtime.
      */
     enum class Backend {

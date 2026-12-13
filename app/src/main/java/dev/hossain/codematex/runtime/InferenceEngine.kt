@@ -4,6 +4,7 @@ import com.google.ai.edge.litertlm.Conversation
 import com.google.ai.edge.litertlm.ConversationConfig
 import com.google.ai.edge.litertlm.Engine
 import com.google.ai.edge.litertlm.MessageCallback
+import timber.log.Timber
 
 /**
  * Wrapper around the native LiteRT-LM [Engine].
@@ -47,10 +48,27 @@ interface InferenceConversation {
     fun cancelProcess()
 
     /**
+     * Returns the number of tokens currently held in the conversation's KV-cache context.
+     *
+     * Implementations must be defensive: a native failure returns
+     * [TOKEN_COUNT_UNAVAILABLE] instead of throwing.
+     *
+     * Callers must not invoke this while [sendMessageAsync] is streaming. Reading after the
+     * terminal callback (onDone/onError) is the safe default.
+     */
+    fun getTokenCount(): Int = TOKEN_COUNT_UNAVAILABLE
+
+    /**
      * Releases native resources held by the conversation.
      */
     fun close()
 }
+
+/**
+ * Sentinel returned by [InferenceConversation.getTokenCount] when the native count is
+ * unavailable (closed conversation, unsupported runtime, or a JNI failure).
+ */
+const val TOKEN_COUNT_UNAVAILABLE: Int = -1
 
 /**
  * Default implementation that forwards calls to the native LiteRT-LM [Engine].
@@ -99,14 +117,19 @@ class DefaultInferenceConversation internal constructor(
     private val sendAction: (String, MessageCallback) -> Unit,
     private val cancelAction: () -> Unit,
     private val closeAction: () -> Unit,
+    private val tokenCountAction: () -> Int = { TOKEN_COUNT_UNAVAILABLE },
 ) : InferenceConversation {
     private val stateLock = Any()
     private var isClosed = false
+
+    /** Guards against log spam when a caller polls the count while the runtime keeps failing. */
+    private var hasLoggedTokenCountFailure = false
 
     constructor(conversation: Conversation) : this(
         sendAction = { input, callback -> conversation.sendMessageAsync(input, callback) },
         cancelAction = { conversation.cancelProcess() },
         closeAction = { conversation.close() },
+        tokenCountAction = { conversation.getTokenCount() },
     )
 
     override fun sendMessageAsync(
@@ -123,6 +146,35 @@ class DefaultInferenceConversation internal constructor(
         synchronized(stateLock) {
             if (isClosed) return
             cancelAction()
+        }
+    }
+
+    override fun getTokenCount(): Int {
+        // Serialize the closed check and the native read on the same lock that guards close().
+        // A native read after close() would be a use-after-free, and try-catch cannot protect
+        // against that.
+        synchronized(stateLock) {
+            if (isClosed) return TOKEN_COUNT_UNAVAILABLE
+            return try {
+                val count = tokenCountAction()
+                // The native runtime reports 0 before any turn and never a negative value; treat
+                // anything else as unavailable so callers can distinguish "unknown" from "empty".
+                if (count >= 0) {
+                    hasLoggedTokenCountFailure = false
+                    count
+                } else {
+                    TOKEN_COUNT_UNAVAILABLE
+                }
+            } catch (e: Exception) {
+                // Polled by telemetry, so log the first failure per conversation and stay quiet after.
+                if (hasLoggedTokenCountFailure) {
+                    Timber.d(e, "InferenceEngine: Native token count still unavailable")
+                } else {
+                    hasLoggedTokenCountFailure = true
+                    Timber.w(e, "InferenceEngine: Native token count unavailable")
+                }
+                TOKEN_COUNT_UNAVAILABLE
+            }
         }
     }
 

@@ -103,6 +103,13 @@ class FakeLlmEngine : LlmEngine {
 
     override fun getActiveBackend(): LlmEngine.Backend? = activeBackendValue
 
+    var currentTokenCountValue: Int? = null
+    var maxContextTokensValue: Int? = null
+
+    override fun currentTokenCount(): Int? = currentTokenCountValue
+
+    override fun maxContextTokens(): Int? = maxContextTokensValue
+
     var isInitializedValue: Boolean = true
     var loadedModelPath: String? = null
 
