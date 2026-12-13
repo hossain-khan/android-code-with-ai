@@ -141,6 +141,12 @@ internal fun ChatInputField(
     onSendMessage: () -> Unit,
 ) {
     val focusManager = LocalFocusManager.current
+    val preparingPhase =
+        if (state.isPreparing) {
+            resolvePreparingPhase(isCompacting = state.isCompacting, isRestoringHistory = state.isRestoringHistory)
+        } else {
+            null
+        }
 
     Surface(
         tonalElevation = 3.dp,
@@ -148,14 +154,25 @@ internal fun ChatInputField(
         shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
     ) {
         Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-            if (state.isPreparing) {
+            if (preparingPhase != null) {
                 val shortModelName = formatShortModelName(state.modelName)
                 val labelText =
-                    when {
-                        state.isCompacting -> "Summarizing earlier conversation..."
-                        state.isRestoringHistory -> "Restoring conversation context..."
-                        shortModelName.isNotBlank() -> "Initializing $shortModelName model..."
-                        else -> "Initializing model..."
+                    when (preparingPhase) {
+                        PreparingPhase.Compacting -> {
+                            "Summarizing earlier conversation..."
+                        }
+
+                        PreparingPhase.RestoringHistory -> {
+                            "Restoring conversation context..."
+                        }
+
+                        PreparingPhase.Initializing -> {
+                            if (shortModelName.isNotBlank()) {
+                                "Initializing $shortModelName model..."
+                            } else {
+                                "Initializing model..."
+                            }
+                        }
                     }
 
                 Column(
@@ -260,12 +277,26 @@ internal fun ChatInputField(
                         val isSendEnabled = inputText.isNotBlank() && !state.isPreparing
                         ComponentTooltip(
                             tooltip =
-                                when {
-                                    state.isCompacting -> "Summarizing conversation..."
-                                    state.isRestoringHistory -> "Restoring conversation context..."
-                                    state.isPreparing -> "Model is initializing"
-                                    inputText.isBlank() -> "Enter a message to send"
-                                    else -> "Send message"
+                                when (preparingPhase) {
+                                    PreparingPhase.Compacting -> {
+                                        "Summarizing conversation..."
+                                    }
+
+                                    PreparingPhase.RestoringHistory -> {
+                                        "Restoring conversation context..."
+                                    }
+
+                                    PreparingPhase.Initializing -> {
+                                        "Model is initializing"
+                                    }
+
+                                    null -> {
+                                        if (inputText.isBlank()) {
+                                            "Enter a message to send"
+                                        } else {
+                                            "Send message"
+                                        }
+                                    }
                                 },
                         ) {
                             FilledIconButton(
@@ -317,6 +348,22 @@ internal fun ChatInputField(
         }
     }
 }
+
+private enum class PreparingPhase {
+    Compacting,
+    RestoringHistory,
+    Initializing,
+}
+
+private fun resolvePreparingPhase(
+    isCompacting: Boolean,
+    isRestoringHistory: Boolean,
+): PreparingPhase =
+    when {
+        isCompacting -> PreparingPhase.Compacting
+        isRestoringHistory -> PreparingPhase.RestoringHistory
+        else -> PreparingPhase.Initializing
+    }
 
 // ==========================================
 // Previews

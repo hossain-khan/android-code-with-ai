@@ -327,10 +327,12 @@ private fun ModelPickerLayout(
         )
     }
 
-    state.configuredModel?.let { configuredModel ->
+    val configuredModel = state.configuredModel
+    val configuredConfig = state.configuredModelConfig
+    if (configuredModel != null && configuredConfig != null) {
         ModelConfigBottomSheet(
             model = configuredModel,
-            initialConfig = state.configuredModelConfig ?: ModelConfig(),
+            initialConfig = configuredConfig,
             onSaveConfig = { config ->
                 state.eventSink(ModelPickerScreen.Event.SaveModelConfig(configuredModel, config))
             },

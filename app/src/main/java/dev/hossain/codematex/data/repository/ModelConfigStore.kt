@@ -45,7 +45,7 @@ interface ModelConfigStore {
      */
     fun getConfigFlow(
         modelId: String,
-        defaultConfig: ModelConfig = ModelConfig(),
+        defaultConfig: ModelConfig,
     ): Flow<ModelConfig>
 
     /**
@@ -53,7 +53,7 @@ interface ModelConfigStore {
      */
     suspend fun getConfig(
         modelId: String,
-        defaultConfig: ModelConfig = ModelConfig(),
+        defaultConfig: ModelConfig,
     ): ModelConfig
 
     /**

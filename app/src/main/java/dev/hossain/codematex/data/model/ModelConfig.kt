@@ -18,18 +18,18 @@ data class ModelConfig(
     val maxTokens: Int = 2048,
 ) {
     companion object {
-        const val MIN_DEFAULT_CONTEXT_TOKENS = 4096
         const val MAX_AUTO_CONTEXT_TOKENS = 8192
 
         /**
          * Returns the default [ModelConfig] for a model with [contextWindow].
-         * Uses `contextWindow.coerceIn(MIN_DEFAULT_CONTEXT_TOKENS, MAX_AUTO_CONTEXT_TOKENS)` when
-         * [contextWindow] is positive so models like Gemma 4 E2B (8192) are not capped at 2048.
+         * Uses `minOf(contextWindow, MAX_AUTO_CONTEXT_TOKENS)` when [contextWindow] is positive
+         * so models like Gemma 4 E2B (8192) use their full window up to 8192 without exceeding
+         * smaller models' capacity or over-allocating KV-cache on 32K/128K models.
          */
         fun defaultFor(contextWindow: Int): ModelConfig =
             if (contextWindow > 0) {
                 ModelConfig(
-                    maxTokens = contextWindow.coerceIn(MIN_DEFAULT_CONTEXT_TOKENS, MAX_AUTO_CONTEXT_TOKENS),
+                    maxTokens = minOf(contextWindow, MAX_AUTO_CONTEXT_TOKENS),
                 )
             } else {
                 ModelConfig()
