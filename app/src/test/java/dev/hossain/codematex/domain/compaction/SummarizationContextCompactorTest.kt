@@ -203,4 +203,23 @@ class SummarizationContextCompactorTest {
             assertThat(fakeEngine.restoredSummaries.single()).isEqualTo("Earlier summary")
             assertThat(fakeEngine.restoredMessages.single().map { it.id }).containsExactly("u2", "a2", "u3", "a3").inOrder()
         }
+
+    @Test
+    fun `restore failure after reset returns Failed and leaves needsHistoryRestoration true`() =
+        runTest {
+            val fakeEngine =
+                FakeLlmEngine().apply {
+                    isInitializedValue = true
+                    maxContextTokensValue = 2000
+                    currentTokenCountValue = 1600
+                    responseTokens = listOf("Summary")
+                    restoreHistoryThrows = RuntimeException("Restore failed")
+                }
+            val compactor = SummarizationContextCompactor(fakeEngine)
+
+            val outcome = compactor.compactIfNeeded(sampleMessages, "System", ModelConfig())
+
+            assertThat(outcome).isInstanceOf(CompactionOutcome.Failed::class.java)
+            assertThat(fakeEngine.needsHistoryRestoration()).isTrue()
+        }
 }

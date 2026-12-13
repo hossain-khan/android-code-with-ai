@@ -96,11 +96,17 @@ class FakeLlmEngine : LlmEngine {
     var restoredSummaries = mutableListOf<String?>()
         private set
 
+    var restoreHistoryThrows: Exception? = null
+
     override suspend fun restoreHistory(
         messages: List<ChatMessage>,
         priorSummary: String?,
     ): HistoryRestoreResult {
         restoreHistoryCalls++
+        restoreHistoryThrows?.let {
+            needsHistoryRestorationValue = true
+            throw it
+        }
         val restored =
             if (messages.size > restoreMessageLimit) {
                 messages.takeLast(restoreMessageLimit)

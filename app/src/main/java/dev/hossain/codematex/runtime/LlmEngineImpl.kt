@@ -500,6 +500,7 @@ class LlmEngineImpl(
                 throw e
             } catch (e: BackendFailureException) {
                 if (e.failedBackend == LlmEngine.Backend.CPU) {
+                    isConversationCancelled = true
                     throw e
                 }
                 Timber.w(
@@ -507,6 +508,9 @@ class LlmEngineImpl(
                     "LlmEngineImpl: History restoration failed on ${e.failedBackend}. Creating fallback session...",
                 )
                 recreateSessionAfterFailure(e.failedBackend)
+            } catch (e: Throwable) {
+                isConversationCancelled = true
+                throw e
             }
         }
     }
