@@ -151,12 +151,11 @@ internal fun ChatInputField(
             if (state.isPreparing) {
                 val shortModelName = formatShortModelName(state.modelName)
                 val labelText =
-                    if (state.isRestoringHistory) {
-                        "Restoring conversation context..."
-                    } else if (shortModelName.isNotBlank()) {
-                        "Initializing $shortModelName model..."
-                    } else {
-                        "Initializing model..."
+                    when {
+                        state.isCompacting -> "Summarizing earlier conversation..."
+                        state.isRestoringHistory -> "Restoring conversation context..."
+                        shortModelName.isNotBlank() -> "Initializing $shortModelName model..."
+                        else -> "Initializing model..."
                     }
 
                 Column(
@@ -262,6 +261,8 @@ internal fun ChatInputField(
                         ComponentTooltip(
                             tooltip =
                                 when {
+                                    state.isCompacting -> "Summarizing conversation..."
+                                    state.isRestoringHistory -> "Restoring conversation context..."
                                     state.isPreparing -> "Model is initializing"
                                     inputText.isBlank() -> "Enter a message to send"
                                     else -> "Send message"
@@ -403,6 +404,25 @@ private fun ChatInputFieldRestoringHistoryPreview() {
                     sampleInputDockState.copy(
                         isPreparing = true,
                         isRestoringHistory = true,
+                    ),
+                inputText = "",
+                onInputTextChanged = {},
+                onSendMessage = {},
+            )
+        }
+    }
+}
+
+@ThemePreviews
+@Composable
+private fun ChatInputFieldCompactingPreview() {
+    CodeWithAIAppTheme(dynamicColor = false) {
+        Surface {
+            ChatInputField(
+                state =
+                    sampleInputDockState.copy(
+                        isPreparing = true,
+                        isCompacting = true,
                     ),
                 inputText = "",
                 onInputTextChanged = {},

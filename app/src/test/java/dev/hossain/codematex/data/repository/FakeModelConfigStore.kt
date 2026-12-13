@@ -19,10 +19,15 @@ class FakeModelConfigStore(
         defaultState.value = newConfig
     }
 
-    override fun getConfigFlow(modelId: String): Flow<ModelConfig> =
-        configs.getOrPut(modelId) { MutableStateFlow(ModelConfig()) }.asStateFlow()
+    override fun getConfigFlow(
+        modelId: String,
+        defaultConfig: ModelConfig,
+    ): Flow<ModelConfig> = configs.getOrPut(modelId) { MutableStateFlow(defaultConfig) }.asStateFlow()
 
-    override suspend fun getConfig(modelId: String): ModelConfig = configs[modelId]?.value ?: ModelConfig()
+    override suspend fun getConfig(
+        modelId: String,
+        defaultConfig: ModelConfig,
+    ): ModelConfig = configs[modelId]?.value ?: defaultConfig
 
     override suspend fun setConfig(
         modelId: String,

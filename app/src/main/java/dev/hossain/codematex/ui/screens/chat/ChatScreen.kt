@@ -35,6 +35,7 @@ data class ChatScreen(
             val isGenerating: Boolean,
             val isPreparing: Boolean,
             val isRestoringHistory: Boolean = false,
+            val isCompacting: Boolean = false,
             val modelName: String,
             val persona: TutorPersona = TutorPersona.SENIOR_ENGINEER,
             val activeBackend: String?,

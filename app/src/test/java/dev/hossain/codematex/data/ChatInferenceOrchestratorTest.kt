@@ -779,6 +779,22 @@ class ChatInferenceOrchestratorTest {
             assertThat(fakeEngine.restoredMessages.last()).containsExactly(m3, m4).inOrder()
         }
 
+    @Test
+    fun `initialize uses model contextWindow as default maxTokens when unconfigured`() =
+        runTest {
+            val orchestrator = createOrchestrator()
+            val gemmaModel = testModel().copy(contextWindow = 8192)
+
+            orchestrator.initialize(
+                model = gemmaModel,
+                topic = CodingTopic.RUST,
+                sessionId = null,
+                existingMessages = emptyList(),
+            )
+
+            assertThat(fakeEngine.lastConfig?.maxTokens).isEqualTo(8192)
+        }
+
     /** Drops the post-turn usage snapshot so assertions can focus on streaming events. */
     private suspend fun Flow<ChatInferenceEvent>.withoutContextUsage(): List<ChatInferenceEvent> =
         filterNot { it is ChatInferenceEvent.ContextUsageUpdated }.toList()

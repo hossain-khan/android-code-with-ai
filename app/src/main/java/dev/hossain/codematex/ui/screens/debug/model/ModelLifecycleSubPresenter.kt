@@ -11,6 +11,7 @@ import com.slack.circuit.subcircuit.SubCircuitInject
 import com.slack.circuit.subcircuit.SubPresenter
 import dev.hossain.codematex.data.model.AiModel
 import dev.hossain.codematex.data.model.DownloadStatus
+import dev.hossain.codematex.data.model.ModelConfig
 import dev.hossain.codematex.data.repository.ModelConfigStore
 import dev.hossain.codematex.data.repository.ModelRepository
 import dev.hossain.codematex.runtime.LlmEngine
@@ -93,7 +94,7 @@ class ModelLifecycleSubPresenter(
                             val beforeSnap = debugMemoryProvider.captureSnapshot()
 
                             try {
-                                val config = configStore.getConfig(model.id)
+                                val config = configStore.getConfig(model.id, ModelConfig.defaultFor(model.contextWindow))
                                 llmEngine.initialize(
                                     modelPath = model.localPath ?: "",
                                     backend = selectedBackend,

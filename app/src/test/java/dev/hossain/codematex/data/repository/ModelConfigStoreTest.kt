@@ -119,4 +119,24 @@ class ModelConfigStoreTest {
 
             assertThat(failingStore.getConfig("gemma-2b")).isEqualTo(ModelConfig())
         }
+
+    @Test
+    fun `defaultFor derives maxTokens from model contextWindow within safe bounds`() {
+        assertThat(ModelConfig.defaultFor(0).maxTokens).isEqualTo(2048)
+        assertThat(ModelConfig.defaultFor(2048).maxTokens).isEqualTo(4096)
+        assertThat(ModelConfig.defaultFor(4096).maxTokens).isEqualTo(4096)
+        assertThat(ModelConfig.defaultFor(8192).maxTokens).isEqualTo(8192)
+        assertThat(ModelConfig.defaultFor(128000).maxTokens).isEqualTo(8192)
+    }
+
+    @Test
+    fun `unconfigured model returns provided defaultConfig while saved override takes precedence`() =
+        runTest(testDispatcher) {
+            val default8k = ModelConfig.defaultFor(8192)
+            assertThat(store.getConfig("gemma-4-e2b", default8k)).isEqualTo(default8k)
+
+            val custom = ModelConfig(maxTokens = 2048)
+            store.setConfig("gemma-4-e2b", custom)
+            assertThat(store.getConfig("gemma-4-e2b", default8k)).isEqualTo(custom)
+        }
 }
