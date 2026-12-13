@@ -1,0 +1,4 @@
+What's New in CodeMateX 1.37.1:
+• Larger Context Window: Models like Gemma 4 E2B now default to 8,192 tokens instead of 2,048 (#562).
+• Clearer Summarization Status: Shows "Summarizing earlier conversation..." during compaction instead of "Initializing model...".
+• Course Source Badges: Added clickable Official & Community repo badges to Guided Lessons (#565).

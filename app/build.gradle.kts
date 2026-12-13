@@ -25,8 +25,8 @@ android {
         applicationId = "dev.hossain.codematex"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
-        versionCode = 64
-        versionName = "1.37.0"
+        versionCode = 65
+        versionName = "1.37.1"
 
         // Read key or other properties from local.properties
         val localProperties =
