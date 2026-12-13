@@ -70,8 +70,14 @@ class FakeModelDownloadTracker : ModelDownloadTracker {
     fun emitProgress(
         modelId: String,
         progress: Int,
+        totalBytes: Long = 0L,
     ) {
-        val data = Data.Builder().putInt(ModelDownloadWorker.KEY_PROGRESS, progress).build()
+        val data =
+            Data
+                .Builder()
+                .putInt(ModelDownloadWorker.KEY_PROGRESS, progress)
+                .putLong(ModelDownloadWorker.KEY_TOTAL_BYTES, totalBytes)
+                .build()
         val workInfo =
             WorkInfo(
                 UUID.randomUUID(),
@@ -79,6 +85,44 @@ class FakeModelDownloadTracker : ModelDownloadTracker {
                 emptySet<String>(),
                 Data.EMPTY,
                 data,
+                0,
+                0,
+            )
+        emitWorkInfo(modelId, listOf(workInfo))
+    }
+
+    fun emitPaused(
+        modelId: String,
+        progress: Int = 0,
+        runAttemptCount: Int = 1,
+    ) {
+        val progressData = Data.Builder().putInt(ModelDownloadWorker.KEY_PROGRESS, progress).build()
+        val workInfo =
+            WorkInfo(
+                UUID.randomUUID(),
+                WorkInfo.State.ENQUEUED,
+                emptySet<String>(),
+                Data.EMPTY,
+                progressData,
+                runAttemptCount,
+                0,
+            )
+        emitWorkInfo(modelId, listOf(workInfo))
+    }
+
+    fun emitCancelledOutcome(modelId: String) {
+        val outputData =
+            Data
+                .Builder()
+                .putString(ModelDownloadWorker.KEY_OUTCOME, ModelDownloadWorker.OUTCOME_CANCELLED)
+                .build()
+        val workInfo =
+            WorkInfo(
+                UUID.randomUUID(),
+                WorkInfo.State.FAILED,
+                emptySet<String>(),
+                outputData,
+                Data.EMPTY,
                 0,
                 0,
             )

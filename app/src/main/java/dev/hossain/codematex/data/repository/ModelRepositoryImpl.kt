@@ -11,6 +11,7 @@ import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
 import timber.log.Timber
 
@@ -67,24 +68,46 @@ class ModelRepositoryImpl(
                 downloadedCache.clear()
             }
 
-            val progressMap = mutableMapOf<String, Triple<DownloadStatus, Int, String?>>()
+            val progressMap = mutableMapOf<String, WorkDownloadSnapshot>()
             workInfoLists.forEachIndexed { index, workInfos ->
                 val modelId = modelIds[index]
                 val latestWork = workInfos.lastOrNull()
+                val outcome = latestWork?.outputData?.getString(ModelDownloadWorker.KEY_OUTCOME)
                 val status =
-                    when (latestWork?.state) {
-                        WorkInfo.State.RUNNING, WorkInfo.State.ENQUEUED -> DownloadStatus.DOWNLOADING
-                        WorkInfo.State.FAILED -> DownloadStatus.FAILED
-                        else -> DownloadStatus.NOT_DOWNLOADED
+                    when {
+                        latestWork?.state == WorkInfo.State.RUNNING -> {
+                            DownloadStatus.DOWNLOADING
+                        }
+
+                        latestWork?.state == WorkInfo.State.ENQUEUED && latestWork.runAttemptCount > 0 -> {
+                            DownloadStatus.PAUSED
+                        }
+
+                        latestWork?.state == WorkInfo.State.ENQUEUED -> {
+                            DownloadStatus.DOWNLOADING
+                        }
+
+                        latestWork?.state == WorkInfo.State.FAILED && outcome == ModelDownloadWorker.OUTCOME_CANCELLED -> {
+                            DownloadStatus.NOT_DOWNLOADED
+                        }
+
+                        latestWork?.state == WorkInfo.State.FAILED -> {
+                            DownloadStatus.FAILED
+                        }
+
+                        else -> {
+                            DownloadStatus.NOT_DOWNLOADED
+                        }
                     }
                 val progress = latestWork?.progress?.getInt(ModelDownloadWorker.KEY_PROGRESS, 0) ?: 0
+                val discoveredSizeBytes = latestWork?.progress?.getLong(ModelDownloadWorker.KEY_TOTAL_BYTES, 0L) ?: 0L
                 val errorMessage =
                     if (status == DownloadStatus.FAILED) {
                         latestWork?.outputData?.getString(ModelDownloadWorker.KEY_ERROR_MESSAGE)
                     } else {
                         null
                     }
-                progressMap[modelId] = Triple(status, progress, errorMessage)
+                progressMap[modelId] = WorkDownloadSnapshot(status, progress, errorMessage, discoveredSizeBytes)
             }
 
             val downloadedModelIds = mutableSetOf<String>()
@@ -98,14 +121,26 @@ class ModelRepositoryImpl(
                     if (isDownloaded) {
                         downloadedModelIds.add(entry.modelId)
                     }
-                    val (status, progress, errorMessage) =
-                        if (isDownloaded) {
-                            Triple(DownloadStatus.DOWNLOADED, 100, null)
+                    val snapshot = progressMap[entry.modelId]
+                    val status = if (isDownloaded) DownloadStatus.DOWNLOADED else (snapshot?.status ?: DownloadStatus.NOT_DOWNLOADED)
+                    val progress = if (isDownloaded) 100 else (snapshot?.progress ?: 0)
+                    val errorMessage = if (isDownloaded) null else snapshot?.errorMessage
+                    val effectiveSizeBytes =
+                        if (entry.sizeInBytes > 0L) {
+                            entry.sizeInBytes
                         } else {
-                            progressMap[entry.modelId] ?: Triple(DownloadStatus.NOT_DOWNLOADED, 0, null)
+                            snapshot?.discoveredSizeBytes?.takeIf { it > 0L } ?: 0L
                         }
 
-                    buildAiModel(entry, localPath, isDownloaded, status, progress, errorMessage)
+                    buildAiModel(
+                        entry = entry,
+                        localPath = localPath,
+                        isDownloaded = isDownloaded,
+                        status = status,
+                        progress = progress,
+                        downloadErrorMessage = errorMessage,
+                        sizeBytesOverride = effectiveSizeBytes,
+                    )
                 }
 
             val effectiveSelectedId =
@@ -123,7 +158,7 @@ class ModelRepositoryImpl(
 
             cachedModels = models
             models
-        }
+        }.distinctUntilChanged()
     }
 
     override fun getSelectedModel(): AiModel? {
@@ -199,6 +234,7 @@ class ModelRepositoryImpl(
         progress: Int = if (isDownloaded) 100 else 0,
         downloadErrorMessage: String? = null,
         isSelected: Boolean = false,
+        sizeBytesOverride: Long = entry.sizeInBytes,
     ): AiModel =
         AiModel(
             id = entry.modelId,
@@ -209,7 +245,7 @@ class ModelRepositoryImpl(
                 entry.fallbackDownloadUrls.ifEmpty {
                     listOf(buildFallbackDownloadUrl(entry))
                 },
-            sizeBytes = entry.sizeInBytes,
+            sizeBytes = sizeBytesOverride,
             localPath = localPath.takeIf { isDownloaded },
             downloadStatus = status,
             preferredBackend = LlmEngine.Backend.GPU,
@@ -243,4 +279,11 @@ class ModelRepositoryImpl(
 
         return fileStorage.getLocalPath(modelId, "${modelId.substringAfterLast("/")}.litertlm")
     }
+
+    private data class WorkDownloadSnapshot(
+        val status: DownloadStatus,
+        val progress: Int,
+        val errorMessage: String?,
+        val discoveredSizeBytes: Long,
+    )
 }

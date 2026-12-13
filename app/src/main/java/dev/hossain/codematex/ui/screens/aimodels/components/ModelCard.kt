@@ -291,7 +291,7 @@ fun ModelCard(
                 }
             }
 
-            if (model.downloadStatus == DownloadStatus.DOWNLOADING) {
+            if (model.downloadStatus == DownloadStatus.DOWNLOADING || model.downloadStatus == DownloadStatus.PAUSED) {
                 val animatedProgress by animateFloatAsState(
                     targetValue = model.downloadProgress.coerceIn(0, 100) / 100f,
                     animationSpec = tween(durationMillis = 350, easing = LinearOutSlowInEasing),
@@ -307,15 +307,20 @@ fun ModelCard(
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         val statusText =
-                            if (model.downloadProgress == 0) {
-                                "Queued (Waiting for Wi-Fi or network)..."
-                            } else {
-                                "Downloading model weights..."
+                            when {
+                                model.downloadStatus == DownloadStatus.PAUSED -> "Paused - waiting for network"
+                                model.downloadProgress == 0 -> "Queued (Waiting for Wi-Fi or network)..."
+                                else -> "Downloading model weights..."
                             }
                         Text(
                             statusText,
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color =
+                                if (model.downloadStatus == DownloadStatus.PAUSED) {
+                                    MaterialTheme.colorScheme.tertiary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
                         )
                         Text(
                             "${model.downloadProgress}%",
@@ -386,7 +391,7 @@ fun ModelCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (model.downloadStatus == DownloadStatus.DOWNLOADING) {
+                if (model.downloadStatus == DownloadStatus.DOWNLOADING || model.downloadStatus == DownloadStatus.PAUSED) {
                     OutlinedButton(
                         onClick = onCancel,
                         modifier = Modifier.fillMaxWidth(),
@@ -476,7 +481,7 @@ fun ModelCard(
                             when {
                                 !isCompatible -> "Insufficient RAM"
                                 model.downloadStatus == DownloadStatus.NOT_DOWNLOADED -> "Download Model"
-                                model.downloadStatus == DownloadStatus.FAILED -> "Retry Download"
+                                model.downloadStatus == DownloadStatus.FAILED -> "Failed - Retry"
                                 else -> "Download Model"
                             },
                         )
@@ -581,6 +586,64 @@ private fun ModelCardIncompatiblePreview() {
                                 minDeviceMemoryInGb = 16,
                             ),
                         compatibility = ModelCompatibility.Incompatible("Device has 8.0GB RAM. Model requires 16GB."),
+                        transitionScope = this,
+                        onDownload = {},
+                        onCancel = {},
+                        onSelect = {},
+                        onDelete = {},
+                        onConfigure = {},
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalSharedTransitionApi::class)
+@ThemePreviews
+@Composable
+private fun ModelCardPausedPreview() {
+    CodeWithAIAppTheme(dynamicColor = false) {
+        PreviewSharedElementTransitionLayout {
+            SharedElementTransitionScope {
+                Surface(modifier = Modifier.padding(16.dp)) {
+                    ModelCard(
+                        model =
+                            previewModel.copy(
+                                isSelected = false,
+                                downloadStatus = DownloadStatus.PAUSED,
+                                downloadProgress = 42,
+                            ),
+                        compatibility = ModelCompatibility.Compatible,
+                        transitionScope = this,
+                        onDownload = {},
+                        onCancel = {},
+                        onSelect = {},
+                        onDelete = {},
+                        onConfigure = {},
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalSharedTransitionApi::class)
+@ThemePreviews
+@Composable
+private fun ModelCardFailedPreview() {
+    CodeWithAIAppTheme(dynamicColor = false) {
+        PreviewSharedElementTransitionLayout {
+            SharedElementTransitionScope {
+                Surface(modifier = Modifier.padding(16.dp)) {
+                    ModelCard(
+                        model =
+                            previewModel.copy(
+                                isSelected = false,
+                                downloadStatus = DownloadStatus.FAILED,
+                                downloadErrorMessage = "Model file not found (HTTP 404).",
+                            ),
+                        compatibility = ModelCompatibility.Compatible,
                         transitionScope = this,
                         onDownload = {},
                         onCancel = {},

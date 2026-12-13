@@ -59,6 +59,7 @@ data class AiModel(
 enum class DownloadStatus {
     NOT_DOWNLOADED,
     DOWNLOADING,
+    PAUSED,
     DOWNLOADED,
     FAILED,
 }

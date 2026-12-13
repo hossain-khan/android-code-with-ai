@@ -528,6 +528,46 @@ class HttpModelDownloaderTest {
             assertThat(File(outputPath).exists()).isFalse()
         }
 
+    @Test
+    fun `parseTotalBytes prefers Content-Range total and falls back to Content-Length`() {
+        assertThat(HttpModelDownloader.parseTotalBytes("bytes 100-199/500", contentLength = 100L, initialBytes = 100L))
+            .isEqualTo(500L)
+        assertThat(HttpModelDownloader.parseTotalBytes("bytes 100-199/*", contentLength = 100L, initialBytes = 100L))
+            .isEqualTo(200L)
+        assertThat(HttpModelDownloader.parseTotalBytes(null, contentLength = 250L, initialBytes = 0L))
+            .isEqualTo(250L)
+        assertThat(HttpModelDownloader.parseTotalBytes(null, contentLength = -1L, initialBytes = 0L))
+            .isEqualTo(0L)
+    }
+
+    @Test
+    fun `download throttles progress emissions to once per 500ms while always emitting 100`() =
+        runTest {
+            val payload = ByteArray(32 * 1024) { it.toByte() } // 4 chunks of 8KB
+            server.createContext("/throttled.litertlm", ModelFileHandler(payload))
+            val downloader = createDownloader()
+            var fakeNowMs = 1_000L
+            downloader.clockMs = {
+                fakeNowMs += 100L // advances 100ms per chunk (< 500ms)
+                fakeNowMs
+            }
+
+            val reported = mutableListOf<Int>()
+            val outputPath = File(outputDir, "throttled.litertlm").absolutePath
+            val result =
+                downloader.download(
+                    url = serverUrl("/throttled.litertlm"),
+                    outputPath = outputPath,
+                    onProgress = { percent, _, _ -> reported.add(percent) },
+                    shouldCancel = { false },
+                )
+
+            assertThat(result.isSuccess).isTrue()
+            // First positive percent emits immediately, intermediate ticks (<500ms) are throttled, 100% always emits.
+            assertThat(reported.last()).isEqualTo(100)
+            assertThat(reported.size).isAtMost(2)
+        }
+
     private class ModelFileHandler(
         private val content: ByteArray,
     ) : HttpHandler {

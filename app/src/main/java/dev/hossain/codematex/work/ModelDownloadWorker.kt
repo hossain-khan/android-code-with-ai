@@ -4,6 +4,8 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -48,7 +50,13 @@ class ModelDownloadWorker(
         const val KEY_MODEL_ID = "model_id"
         const val KEY_MODEL_NAME = "model_name"
         const val KEY_ERROR_RETRYABLE = "error_retryable"
+        const val KEY_OUTCOME = "download_outcome"
+        const val OUTCOME_COMPLETED = "completed"
+        const val OUTCOME_PAUSED = "paused"
+        const val OUTCOME_FAILED = "failed"
+        const val OUTCOME_CANCELLED = "cancelled"
         const val NOTIFICATION_ID_DOWNLOAD_COMPLETE = 2
+        const val NOTIFICATION_ID_DOWNLOAD_STATUS = 3
         const val CHANNEL_ID_DOWNLOAD_PROGRESS = "model_download"
         const val CHANNEL_ID_DOWNLOAD_COMPLETE = "model_download_complete"
 
@@ -64,6 +72,23 @@ class ModelDownloadWorker(
             isStopped: () -> Boolean,
             onProgress: suspend (percent: Int, bytesDownloaded: Long, totalBytes: Long) -> Unit,
         ): Result =
+            executeDownloadWithError(
+                urls = urls,
+                outputPath = outputPath,
+                expectedSha256 = expectedSha256,
+                modelDownloader = modelDownloader,
+                isStopped = isStopped,
+                onProgress = onProgress,
+            ).first
+
+        internal suspend fun executeDownloadWithError(
+            urls: List<String>,
+            outputPath: String,
+            expectedSha256: String? = null,
+            modelDownloader: ModelDownloader,
+            isStopped: () -> Boolean,
+            onProgress: suspend (percent: Int, bytesDownloaded: Long, totalBytes: Long) -> Unit,
+        ): Pair<Result, Throwable?> =
             try {
                 Timber.d("ModelDownloadWorker: Starting download with candidate URLs=$urls to $outputPath")
 
@@ -87,16 +112,16 @@ class ModelDownloadWorker(
                     }
 
                 if (result.isSuccess) {
-                    Result.success()
+                    Result.success() to null
                 } else {
                     val error = result.exceptionOrNull() ?: IllegalStateException("Download failed")
-                    Result.failure(createErrorData(error))
+                    Result.failure(createErrorData(error)) to error
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Timber.e(e, "ModelDownloadWorker: Error during download work")
-                Result.failure(createErrorData(e))
+                Result.failure(createErrorData(e)) to e
             }
 
         private fun createErrorData(error: Throwable): Data =
@@ -186,33 +211,186 @@ class ModelDownloadWorker(
                 )
         val expectedSha256 = inputData.getString(KEY_SHA256)
 
+        clearStatusNotification()
+
         try {
             setForeground(createForegroundInfo("Starting download..."))
         } catch (e: Exception) {
             Timber.w(e, "ModelDownloadWorker: Failed to start foreground service, continuing download in background")
         }
 
-        val result =
-            executeDownload(
-                urls = urls,
-                outputPath = outputPath,
-                expectedSha256 = expectedSha256,
-                modelDownloader = modelDownloader,
-                isStopped = { isStopped },
-                onProgress = { progress, bytesDownloaded, totalBytes ->
-                    reportProgress(progress, bytesDownloaded, totalBytes)
-                },
+        val (result, error) =
+            try {
+                executeDownloadWithError(
+                    urls = urls,
+                    outputPath = outputPath,
+                    expectedSha256 = expectedSha256,
+                    modelDownloader = modelDownloader,
+                    isStopped = { isStopped },
+                    onProgress = { progress, bytesDownloaded, totalBytes ->
+                        reportProgress(progress, bytesDownloaded, totalBytes)
+                    },
+                )
+            } catch (e: CancellationException) {
+                val outcome =
+                    DownloadOutcomePolicy.evaluate(
+                        error = e,
+                        isStopped = isStopped,
+                        runAttemptCount = runAttemptCount,
+                        isNetworkAvailable = isNetworkAvailable(),
+                        stopReason = resolveStopReason(),
+                    )
+                if (outcome is DownloadOutcome.Paused) {
+                    showPausedNotification()
+                    return Result.retry()
+                }
+                clearStatusNotification()
+                throw e
+            }
+
+        val outcome =
+            DownloadOutcomePolicy.evaluate(
+                error = error,
+                isStopped = isStopped,
+                runAttemptCount = runAttemptCount,
+                isNetworkAvailable = isNetworkAvailable(),
+                stopReason = resolveStopReason(),
             )
 
-        if (result == Result.success()) {
-            showDownloadCompleteNotification()
+        return when (outcome) {
+            DownloadOutcome.Completed -> {
+                clearStatusNotification()
+                showDownloadCompleteNotification()
+                Result.success(
+                    Data
+                        .Builder()
+                        .putString(KEY_OUTCOME, OUTCOME_COMPLETED)
+                        .build(),
+                )
+            }
+
+            DownloadOutcome.Paused -> {
+                showPausedNotification()
+                Result.retry()
+            }
+
+            is DownloadOutcome.Failed -> {
+                showFailedNotification(outcome.reason)
+                Result.failure(
+                    Data
+                        .Builder()
+                        .putString(KEY_OUTCOME, OUTCOME_FAILED)
+                        .putString(KEY_ERROR_MESSAGE, outcome.reason)
+                        .putBoolean(KEY_ERROR_RETRYABLE, false)
+                        .build(),
+                )
+            }
+
+            DownloadOutcome.Cancelled -> {
+                clearStatusNotification()
+                Result.failure(
+                    Data
+                        .Builder()
+                        .putString(KEY_OUTCOME, OUTCOME_CANCELLED)
+                        .build(),
+                )
+            }
+        }
+    }
+
+    private fun resolveModelName(): String =
+        inputData.getString(KEY_MODEL_NAME)
+            ?: inputData.getString(KEY_MODEL_ID)?.substringAfterLast("/")
+            ?: "AI Model"
+
+    private fun resolveStopReason(): Int? =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            stopReason
+        } else {
+            null
         }
 
-        val isRetryable = result.outputData.getBoolean(KEY_ERROR_RETRYABLE, false)
-        return if (result != Result.success() && isRetryable && runAttemptCount < 5) {
-            Result.retry()
-        } else {
-            result
+    private fun isNetworkAvailable(): Boolean =
+        try {
+            val cm = applicationContext.getSystemService(ConnectivityManager::class.java)
+            val network = cm?.activeNetwork
+            val capabilities = network?.let { cm.getNetworkCapabilities(it) }
+            capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+        } catch (e: Exception) {
+            Timber.w(e, "ModelDownloadWorker: Failed to check network availability")
+            true
+        }
+
+    private fun createModelPickerPendingIntent(): PendingIntent {
+        val deepLinkIntent =
+            Intent(
+                Intent.ACTION_VIEW,
+                "codematex://models".toUri(),
+                applicationContext,
+                MainActivity::class.java,
+            ).apply {
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra(MainActivity.EXTRA_TARGET_SCREEN, MainActivity.SCREEN_MODELS)
+            }
+        return PendingIntent.getActivity(
+            applicationContext,
+            0,
+            deepLinkIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    }
+
+    private fun showPausedNotification() {
+        val modelName = resolveModelName()
+        val notification =
+            NotificationCompat
+                .Builder(applicationContext, CHANNEL_ID_DOWNLOAD_COMPLETE)
+                .setContentTitle("$modelName download paused")
+                .setContentText("Download paused. Will resume when you're back online")
+                .setSmallIcon(android.R.drawable.stat_sys_warning)
+                .setContentIntent(createModelPickerPendingIntent())
+                .setAutoCancel(true)
+                .setCategory(NotificationCompat.CATEGORY_STATUS)
+                .build()
+
+        postStatusNotification(NOTIFICATION_ID_DOWNLOAD_STATUS, notification)
+    }
+
+    private fun showFailedNotification(reason: String) {
+        val modelName = resolveModelName()
+        val notification =
+            NotificationCompat
+                .Builder(applicationContext, CHANNEL_ID_DOWNLOAD_COMPLETE)
+                .setContentTitle("$modelName download failed")
+                .setContentText(reason)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(reason))
+                .setSmallIcon(android.R.drawable.stat_notify_error)
+                .setContentIntent(createModelPickerPendingIntent())
+                .setAutoCancel(true)
+                .setCategory(NotificationCompat.CATEGORY_ERROR)
+                .build()
+
+        postStatusNotification(NOTIFICATION_ID_DOWNLOAD_STATUS, notification)
+    }
+
+    private fun clearStatusNotification() {
+        try {
+            NotificationManagerCompat.from(applicationContext).cancel(NOTIFICATION_ID_DOWNLOAD_STATUS)
+        } catch (e: Exception) {
+            Timber.w(e, "ModelDownloadWorker: Failed to clear status notification")
+        }
+    }
+
+    private fun postStatusNotification(
+        notificationId: Int,
+        notification: android.app.Notification,
+    ) {
+        try {
+            NotificationManagerCompat.from(applicationContext).notify(notificationId, notification)
+        } catch (e: SecurityException) {
+            Timber.w(e, "ModelDownloadWorker: Missing notification permission for status notification")
+        } catch (e: Exception) {
+            Timber.w(e, "ModelDownloadWorker: Failed to post status notification")
         }
     }
 
