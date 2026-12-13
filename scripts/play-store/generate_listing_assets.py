@@ -432,26 +432,123 @@ def build_tablet_slide_html(
 ) -> str:
     theme = themes[slide_cfg.get("theme", "dark")]
     accent = brand.get("accent", "#F8654B")
+    layout = slide_cfg.get("layout", "top_header")
     css = base_css(theme, brand, font_face_css, 1920, 1200)
     icon_html = f'<img class="app-icon" src="{icon_uri}" alt="App icon" />' if show_icon else ""
+
+    if layout == "top_header":
+        return f"""<!doctype html>
+<html>
+<head><meta charset="utf-8">{head_links}<style>
+{css}
+.canvas {{
+  position: relative; width: 1920px; height: 1200px;
+  display: flex; flex-direction: column; align-items: center;
+  padding: 50px 88px 0 88px; z-index: 2; overflow: hidden;
+}}
+.header {{
+  display: flex; flex-direction: column; align-items: center; text-align: center;
+  justify-content: center; height: 218px; margin-bottom: 32px;
+}}
+.brand-row {{ display: flex; align-items: center; gap: 16px; margin-bottom: 18px; }}
+.app-icon {{ width: 52px; height: 52px; border-radius: 13px; box-shadow: 0 8px 20px rgba(0,0,0,0.32); }}
+.eyebrow {{ font-size: 17px; padding: 7px 16px; gap: 8px; }}
+.eyebrow-dot {{ width: 7px; height: 7px; }}
+.headline {{
+  font-size: 62px; font-weight: 460; line-height: 1.06; letter-spacing: -0.028em;
+  margin-bottom: 12px; max-width: 1520px;
+}}
+.subtitle {{
+  font-size: 26px; font-weight: 380; line-height: 1.32; color: {theme['ink_sub']};
+  max-width: 1320px;
+}}
+.tablet-frame {{
+  width: 1560px; flex: 1; padding: 20px 20px 0 20px;
+  border-radius: 40px 40px 0 0;
+  background: linear-gradient(180deg, #2D2925 0%, #181614 100%);
+  border: 2px solid rgba(255,255,255,0.16); border-bottom: none;
+  box-shadow: {theme['bezel_shadow']};
+  display: flex; flex-direction: column; overflow: hidden;
+}}
+.tablet-screen {{
+  width: 100%; flex: 1; border-radius: 22px 22px 0 0;
+  overflow: hidden; background: #FFF;
+}}
+.tablet-screen img {{ display: block; width: 100%; height: auto; }}
+</style></head>
+<body>
+  <div class="grain"></div>
+  <div class="canvas">
+    <div class="header">
+      <div class="brand-row">{icon_html}<div class="eyebrow"><span class="eyebrow-dot"></span>{html.escape(slide_cfg['eyebrow'])}</div></div>
+      <h1 class="headline">{html.escape(slide_cfg['headline'])}</h1>
+      <p class="subtitle">{html.escape(slide_cfg['subtitle'])}</p>
+    </div>
+    <div class="tablet-frame"><div class="tablet-screen"><img src="{screenshot_uri}" alt="" /></div></div>
+  </div>
+</body>
+</html>
+"""
+
+    if layout == "side_bleed":
+        return f"""<!doctype html>
+<html>
+<head><meta charset="utf-8">{head_links}<style>
+{css}
+.canvas {{
+  position: relative; width: 1920px; height: 1200px;
+  display: flex; align-items: center; padding: 64px 72px; z-index: 2; overflow: hidden;
+}}
+.copy-col {{ width: 520px; flex-shrink: 0; display: flex; flex-direction: column; align-items: flex-start; z-index: 3; }}
+.brand-row {{ display: flex; align-items: center; gap: 18px; margin-bottom: 30px; }}
+.app-icon {{ width: 68px; height: 68px; border-radius: 17px; box-shadow: 0 10px 24px rgba(0,0,0,0.32); }}
+.eyebrow {{ font-size: 18px; padding: 8px 17px; }}
+.headline {{ font-size: 62px; font-weight: 450; line-height: 1.06; letter-spacing: -0.028em; margin-bottom: 24px; }}
+.subtitle {{ font-size: 26px; font-weight: 380; line-height: 1.42; color: {theme['ink_sub']}; }}
+.divider {{ width: 72px; height: 4px; border-radius: 2px; background: {accent}; margin-top: 36px; }}
+.tablet-frame {{
+  position: absolute; left: 648px; top: 50%; width: 1380px; padding: 20px;
+  border-radius: 38px;
+  background: linear-gradient(145deg, #2D2925 0%, #181614 100%);
+  border: 2px solid rgba(255,255,255,0.16); box-shadow: {theme['bezel_shadow']};
+  transform: translateY(-50%) rotate(-1.5deg); z-index: 2;
+}}
+.tablet-screen {{ width: 100%; border-radius: 20px; overflow: hidden; background: #FFF; }}
+.tablet-screen img {{ display: block; width: 100%; height: auto; }}
+</style></head>
+<body>
+  <div class="grain"></div>
+  <div class="canvas">
+    <div class="copy-col">
+      <div class="brand-row">{icon_html}<div class="eyebrow"><span class="eyebrow-dot"></span>{html.escape(slide_cfg['eyebrow'])}</div></div>
+      <h1 class="headline">{html.escape(slide_cfg['headline'])}</h1>
+      <p class="subtitle">{html.escape(slide_cfg['subtitle'])}</p>
+      <div class="divider"></div>
+    </div>
+    <div class="tablet-frame"><div class="tablet-screen"><img src="{screenshot_uri}" alt="" /></div></div>
+  </div>
+</body>
+</html>
+"""
+
     return f"""<!doctype html>
 <html>
 <head><meta charset="utf-8">{head_links}<style>
 {css}
 .canvas {{
   position: relative; width: 1920px; height: 1200px;
-  display: flex; align-items: center; gap: 72px; padding: 84px 88px; z-index: 2;
+  display: flex; align-items: center; gap: 52px; padding: 64px 64px; z-index: 2;
 }}
-.copy-col {{ width: 640px; flex-shrink: 0; display: flex; flex-direction: column; align-items: flex-start; }}
-.brand-row {{ display: flex; align-items: center; gap: 20px; margin-bottom: 34px; }}
-.app-icon {{ width: 74px; height: 74px; border-radius: 18px; box-shadow: 0 10px 24px rgba(0,0,0,0.32); }}
-.eyebrow {{ font-size: 19px; padding: 9px 18px; }}
-.headline {{ font-size: 68px; font-weight: 450; line-height: 1.06; letter-spacing: -0.028em; margin-bottom: 26px; }}
-.subtitle {{ font-size: 28px; font-weight: 380; line-height: 1.42; color: {theme['ink_sub']}; }}
-.divider {{ width: 72px; height: 4px; border-radius: 2px; background: {accent}; margin-top: 40px; }}
+.copy-col {{ width: 520px; flex-shrink: 0; display: flex; flex-direction: column; align-items: flex-start; }}
+.brand-row {{ display: flex; align-items: center; gap: 18px; margin-bottom: 30px; }}
+.app-icon {{ width: 68px; height: 68px; border-radius: 17px; box-shadow: 0 10px 24px rgba(0,0,0,0.32); }}
+.eyebrow {{ font-size: 18px; padding: 8px 17px; }}
+.headline {{ font-size: 62px; font-weight: 450; line-height: 1.06; letter-spacing: -0.028em; margin-bottom: 24px; }}
+.subtitle {{ font-size: 26px; font-weight: 380; line-height: 1.42; color: {theme['ink_sub']}; }}
+.divider {{ width: 72px; height: 4px; border-radius: 2px; background: {accent}; margin-top: 36px; }}
 .device-col {{ flex: 1; display: flex; justify-content: center; align-items: center; }}
 .tablet-frame {{
-  width: 100%; padding: 22px; border-radius: 38px;
+  width: 100%; padding: 20px; border-radius: 36px;
   background: linear-gradient(145deg, #2D2925 0%, #181614 100%);
   border: 2px solid rgba(255,255,255,0.14); box-shadow: {theme['bezel_shadow']};
 }}
@@ -857,7 +954,7 @@ def build_readme_banner_html(
 
 def build_preview_grid(
     phone_files: list[Path],
-    tablet_files: list[Path],
+    tablet_groups: list[tuple[str, list[Path]]],
     feature_graphic: Path | None,
     out_path: Path,
 ) -> None:
@@ -867,14 +964,18 @@ def build_preview_grid(
     fg_w, fg_h = 614, 300
 
     row1_w = len(phone_files) * p_w + max(0, len(phone_files) - 1) * gap
-    row2_w = len(tablet_files) * t_w + max(0, len(tablet_files) - 1) * gap
-    total_w = max(row1_w, row2_w, fg_w if feature_graphic else 0) + pad * 2
+    max_tablet_row_w = max(
+        (len(files) * t_w + max(0, len(files) - 1) * gap for _, files in tablet_groups if files),
+        default=0,
+    )
+    total_w = max(row1_w, max_tablet_row_w, fg_w if feature_graphic else 0) + pad * 2
 
     total_h = pad
     if phone_files:
         total_h += 34 + p_h + 44
-    if tablet_files:
-        total_h += 34 + t_h + 44
+    for _, t_files in tablet_groups:
+        if t_files:
+            total_h += 34 + t_h + 44
     if feature_graphic:
         total_h += 34 + fg_h
     total_h += pad
@@ -890,10 +991,12 @@ def build_preview_grid(
             sheet.paste(Image.open(pf).resize((p_w, p_h), Image.Resampling.LANCZOS), (pad + i * (p_w + gap), y))
         y += p_h + 44
 
-    if tablet_files:
-        draw.text((pad, y), "10-INCH TABLET GALLERY (1920x1200)", fill=(30, 30, 30))
+    for label, t_files in tablet_groups:
+        if not t_files:
+            continue
+        draw.text((pad, y), label, fill=(30, 30, 30))
         y += 34
-        for i, tf in enumerate(tablet_files):
+        for i, tf in enumerate(t_files):
             sheet.paste(Image.open(tf).resize((t_w, t_h), Image.Resampling.LANCZOS), (pad + i * (t_w + gap), y))
         y += t_h + 44
 
@@ -1041,18 +1144,32 @@ def main() -> None:
             print(f"  ✓ {out_png}")
 
         tablet_files: list[Path] = []
+        tablet_groups: list[tuple[str, list[Path]]] = []
         if cfg.get("tablet_slides"):
             tablet_dir.mkdir(parents=True, exist_ok=True)
-            for idx, slide in enumerate(cfg["tablet_slides"]):
-                out_png = tablet_dir / slide["filename"]
-                html_str = build_tablet_slide_html(
-                    slide, themes, brand, head_links, font_face_css,
-                    get_uri(slide["slot"], slide.get("crop_mode", "tablet")),
-                    icon_uri, show_icon=(idx == 0),
+            tablet_layouts = cfg.get("tablet_layouts", ["top_header", "side_by_side"])
+            multi_tablet_layouts = len(tablet_layouts) > 1
+            for t_layout in tablet_layouts:
+                prefix = f"{t_layout.replace('_', '-')}_" if multi_tablet_layouts else ""
+                group_files: list[Path] = []
+                for idx, slide in enumerate(cfg["tablet_slides"]):
+                    slide_with_layout = {**slide, "layout": t_layout}
+                    out_png = tablet_dir / f"{prefix}{slide['filename']}"
+                    html_str = build_tablet_slide_html(
+                        slide_with_layout, themes, brand, head_links, font_face_css,
+                        get_uri(slide["slot"], slide.get("crop_mode", "tablet")),
+                        icon_uri, show_icon=(idx == 0),
+                    )
+                    render_html_to_png(chrome_bin, html_str, 1920, 1200, out_png, tmp_dir)
+                    group_files.append(out_png)
+                    tablet_files.append(out_png)
+                    print(f"  ✓ {out_png}")
+                label = (
+                    f"10-INCH TABLET GALLERY - {t_layout.replace('_', ' ').upper()} (1920x1200) - prefix: {prefix}"
+                    if multi_tablet_layouts
+                    else "10-INCH TABLET GALLERY (1920x1200)"
                 )
-                render_html_to_png(chrome_bin, html_str, 1920, 1200, out_png, tmp_dir)
-                tablet_files.append(out_png)
-                print(f"  ✓ {out_png}")
+                tablet_groups.append((label, group_files))
 
         def resolve_fg_uris(fg_cfg: dict[str, Any]) -> list[str]:
             fg_layout = fg_cfg.get("layout", "single_tablet")
@@ -1133,7 +1250,7 @@ def main() -> None:
         verify_generated_assets(phone_files, tablet_files, all_fg_files, banner_files)
 
         preview_png = out_dir / "preview-grid.png"
-        build_preview_grid(phone_files, tablet_files, fg_png, preview_png)
+        build_preview_grid(phone_files, tablet_groups, fg_png, preview_png)
         print(f"  ✓ {preview_png}")
 
         if args.safezone_preview and all_fg_files:
