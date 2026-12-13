@@ -319,6 +319,50 @@ class ModelFileStorageImplTest {
         }
 
     @Test
+    fun `ensureMigrated skips copy when destination capacity is insufficient and does not retry`() =
+        runTest {
+            val internalDir = tempFolder.newFolder("internal")
+            val externalDir = tempFolder.newFolder("external")
+
+            val normalizedId = "litert-community_gemma-4-E2B-it"
+            val legacyFile =
+                File(externalDir, "models/$normalizedId/gemma-4-E2B-it.litertlm").apply {
+                    parentFile?.mkdirs()
+                    writeText("01234567890123456789")
+                }
+            val leftoverStaging =
+                File(internalDir, "models/$normalizedId/gemma-4-E2B-it.litertlm.codematextmp").apply {
+                    parentFile?.mkdirs()
+                    writeText("stale-staging")
+                }
+
+            var renameCalls = 0
+            val storage =
+                ModelFileStorageImpl(
+                    internalFilesDir = internalDir,
+                    externalFilesDir = externalDir,
+                    storageLocation = ModelStorageLocation.INTERNAL,
+                    ioDispatcher = StandardTestDispatcher(testScheduler),
+                    renameFile = { _, _ ->
+                        renameCalls++
+                        false
+                    },
+                    availableBytesProvider = { 5L },
+                )
+
+            assertThat(storage.ensureMigrated()).isFalse()
+            assertThat(leftoverStaging.exists()).isFalse()
+            assertThat(legacyFile.exists()).isTrue()
+            assertThat(renameCalls).isEqualTo(1)
+
+            // Subsequent call should not repeat the failing migration attempt.
+            assertThat(storage.ensureMigrated()).isFalse()
+            assertThat(renameCalls).isEqualTo(1)
+            assertThat(storage.getLocalPath("litert-community/gemma-4-E2B-it", "gemma-4-E2B-it.litertlm"))
+                .isEqualTo(legacyFile.absolutePath)
+        }
+
+    @Test
     fun `ensureMigrated leaves temp download files untouched in legacy external location`() =
         runTest {
             val internalDir = tempFolder.newFolder("internal")

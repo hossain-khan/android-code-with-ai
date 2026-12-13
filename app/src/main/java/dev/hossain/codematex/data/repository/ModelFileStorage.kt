@@ -68,6 +68,7 @@ class ModelFileStorageImpl internal constructor(
     private val storageLocation: ModelStorageLocation,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val renameFile: (File, File) -> Boolean = { src, dst -> src.renameTo(dst) },
+    private val availableBytesProvider: (() -> Long)? = null,
 ) : ModelFileStorage {
     @Inject
     constructor(
@@ -106,6 +107,7 @@ class ModelFileStorageImpl internal constructor(
         }
 
     private val migrationMutex = Mutex()
+    private val failedMigrationSizes = mutableMapOf<String, Long>()
 
     @Volatile
     private var hasMigrated = false
@@ -129,6 +131,7 @@ class ModelFileStorageImpl internal constructor(
     override fun getModelsDir(): File = modelsDir
 
     override fun getAvailableStorageBytes(): Long {
+        availableBytesProvider?.let { return it() }
         val existingAncestor = generateSequence(modelsDir) { it.parentFile }.firstOrNull { it.exists() }
         return existingAncestor?.usableSpace?.takeIf { it > 0 }
             ?: primaryBaseDir.usableSpace
@@ -208,6 +211,13 @@ class ModelFileStorageImpl internal constructor(
                 continue
             }
 
+            val sourceLength = sourceFile.length()
+            if (failedMigrationSizes[relativePath] == sourceLength) {
+                // Already failed (e.g. insufficient space) for this exact file in this session;
+                // retain legacy fallback without repeating the expensive failure on every emission.
+                continue
+            }
+
             val stagingFile = File(targetFile.parentFile, "${targetFile.name}$TEMP_DOWNLOAD_SUFFIX")
             var moved = false
             try {
@@ -215,7 +225,24 @@ class ModelFileStorageImpl internal constructor(
                 if (renameFile(sourceFile, targetFile)) {
                     moved = true
                     migratedAny = true
+                    failedMigrationSizes.remove(relativePath)
                     Timber.d("Migrated model file via rename: %s", relativePath)
+                    continue
+                }
+
+                // Reclaim any leftover staging bytes before checking destination capacity.
+                if (stagingFile.exists()) {
+                    stagingFile.delete()
+                }
+                val availableBytes = getAvailableStorageBytes()
+                if (availableBytes < sourceLength) {
+                    failedMigrationSizes[relativePath] = sourceLength
+                    Timber.w(
+                        "Skipping migration for %s: need %d bytes, only %d bytes available; keeping legacy file",
+                        relativePath,
+                        sourceLength,
+                        availableBytes,
+                    )
                     continue
                 }
 
@@ -226,16 +253,19 @@ class ModelFileStorageImpl internal constructor(
                         input.copyTo(output, bufferSize = COPY_BUFFER_SIZE)
                     }
                 }
-                if (stagingFile.length() == sourceFile.length() && renameFile(stagingFile, targetFile)) {
+                if (stagingFile.length() == sourceLength && renameFile(stagingFile, targetFile)) {
                     moved = true
                     migratedAny = true
+                    failedMigrationSizes.remove(relativePath)
                     sourceFile.delete()
                     Timber.d("Migrated model file via copy: %s", relativePath)
                 } else {
+                    failedMigrationSizes[relativePath] = sourceLength
                     Timber.w("Model migration verification failed for %s; keeping legacy file", relativePath)
                 }
             } catch (e: Exception) {
                 // Never delete the source file if migration fails (e.g. out of space).
+                failedMigrationSizes[relativePath] = sourceLength
                 Timber.w(e, "Failed to migrate model file %s; keeping legacy file", relativePath)
             } finally {
                 if (!moved && stagingFile.exists()) {

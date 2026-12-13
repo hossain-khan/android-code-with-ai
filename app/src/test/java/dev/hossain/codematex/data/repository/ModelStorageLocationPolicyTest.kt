@@ -41,6 +41,37 @@ class ModelStorageLocationPolicyTest {
     }
 
     @Test
+    fun `CP4A build with Pixel 10 or Pixel 11 and missing SoC uses internal storage`() {
+        assertThat(
+            ModelStorageLocationPolicy.resolve(
+                buildId = "CP4A.260105.001",
+                socModel = null,
+                model = "Pixel 10 Pro",
+            ),
+        ).isEqualTo(ModelStorageLocation.INTERNAL)
+
+        assertThat(
+            ModelStorageLocationPolicy.resolve(
+                buildId = "CP4A.260105.001",
+                socModel = "noncanonical-soc",
+                model = "Pixel 11",
+            ),
+        ).isEqualTo(ModelStorageLocation.INTERNAL)
+    }
+
+    @Test
+    fun `CP4A build excludes Pixel 10a when SoC is not Tensor G5`() {
+        val location =
+            ModelStorageLocationPolicy.resolve(
+                buildId = "CP4A.260105.001",
+                socModel = null,
+                model = "Pixel 10a",
+            )
+
+        assertThat(location).isEqualTo(ModelStorageLocation.EXTERNAL)
+    }
+
+    @Test
     fun `CD1A build with non-Pixel 11 device uses external storage`() {
         val location =
             ModelStorageLocationPolicy.resolve(
