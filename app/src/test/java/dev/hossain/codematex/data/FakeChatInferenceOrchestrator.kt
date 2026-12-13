@@ -6,6 +6,7 @@ import dev.hossain.codematex.data.model.AiModel
 import dev.hossain.codematex.data.model.ChatMessage
 import dev.hossain.codematex.data.model.CodingTopic
 import dev.hossain.codematex.data.model.TutorPersona
+import dev.hossain.codematex.domain.compaction.CompactionOutcome
 import dev.hossain.codematex.runtime.LlmEngine
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
@@ -89,6 +90,23 @@ class FakeChatInferenceOrchestrator : ChatInferenceOrchestrator {
     var contextWindowUsageValue: ContextWindowUsage? = null
 
     override fun getContextWindowUsage(): ContextWindowUsage? = contextWindowUsageValue
+
+    var compactionOutcome: CompactionOutcome = CompactionOutcome.NotNeeded
+    var compactionCalls = 0
+    var onCompact: (suspend () -> Unit)? = null
+    var compactionMetadataValue: Pair<String?, String?> = null to null
+
+    override suspend fun compactIfNeeded(messages: List<ChatMessage>): CompactionOutcome {
+        compactionCalls++
+        onCompact?.invoke()
+        if (compactionOutcome is CompactionOutcome.Summarized) {
+            val summarized = compactionOutcome as CompactionOutcome.Summarized
+            compactionMetadataValue = summarized.summary to summarized.compactedAfterMessageId
+        }
+        return compactionOutcome
+    }
+
+    override fun getCompactionMetadata(): Pair<String?, String?> = compactionMetadataValue
 
     override suspend fun sendMessage(
         input: String,

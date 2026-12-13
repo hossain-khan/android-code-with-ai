@@ -130,6 +130,31 @@ class SessionDatabaseMigrationTest {
             }
     }
 
+    @Test
+    fun migrate4To5_addsCompactionColumnsWithNullDefaults() {
+        helper.createDatabase(TEST_DB_NAME, 4).use { db ->
+            db.execSQL(
+                "INSERT INTO sessions (id, topic, title, summary, messageCount, lastActiveAt, modelUsed) " +
+                    "VALUES ('s1', 'kotlin', 'Title', 'Summary', 2, 1, 'model')",
+            )
+        }
+
+        helper
+            .runMigrationsAndValidate(
+                TEST_DB_NAME,
+                5,
+                true,
+                SessionDatabase.MIGRATION_4_5,
+            ).use { db ->
+                db.query("SELECT id, compactedSummary, compactedAfterMessageId FROM sessions WHERE id = 's1'").use { cursor ->
+                    assertThat(cursor.moveToFirst()).isTrue()
+                    assertThat(cursor.getString(0)).isEqualTo("s1")
+                    assertThat(cursor.isNull(1)).isTrue()
+                    assertThat(cursor.isNull(2)).isTrue()
+                }
+            }
+    }
+
     private companion object {
         private const val TEST_DB_NAME = "test-sessions.db"
     }

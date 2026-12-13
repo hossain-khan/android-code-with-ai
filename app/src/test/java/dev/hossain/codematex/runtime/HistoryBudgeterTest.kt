@@ -126,4 +126,38 @@ class HistoryBudgeterTest {
     fun `omitted line reports the dropped count`() {
         assertThat(HistoryBudgeter.omittedLine(7)).isEqualTo("(7 earlier messages omitted)\n\n")
     }
+
+    @Test
+    fun `messagesAfter returns full list when afterMessageId is unknown or null`() {
+        val m1 = user("one")
+        val m2 = agent("two")
+        val messages = listOf(m1, m2)
+
+        assertThat(HistoryBudgeter.messagesAfter(messages, null)).containsExactly(m1, m2).inOrder()
+        assertThat(HistoryBudgeter.messagesAfter(messages, "missing-id")).containsExactly(m1, m2).inOrder()
+        assertThat(HistoryBudgeter.messagesAfter(messages, m1.id)).containsExactly(m2)
+    }
+
+    @Test
+    fun `selectForRestore accounts for priorSummary token overhead`() {
+        val messages =
+            listOf(
+                user("A".repeat(400)),
+                agent("B".repeat(400)),
+                user("C".repeat(100)),
+                agent("D".repeat(100)),
+            )
+
+        val withoutSummary = HistoryBudgeter.selectForRestore(systemPrompt = null, messages = messages, maxTokens = 800)
+        val withSummary =
+            HistoryBudgeter.selectForRestore(
+                systemPrompt = null,
+                messages = messages,
+                maxTokens = 800,
+                priorSummary = "S".repeat(1200),
+            )
+
+        assertThat(withoutSummary.messages).hasSize(4)
+        assertThat(withSummary.messages.size).isLessThan(withoutSummary.messages.size)
+    }
 }

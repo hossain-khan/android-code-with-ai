@@ -62,6 +62,11 @@ interface UserPreferencesStore {
     val hapticFeedbackEnabledFlow: Flow<Boolean>
 
     /**
+     * Observable flow of whether long chat conversations are automatically summarized near the context limit.
+     */
+    val autoSummarizeEnabledFlow: Flow<Boolean>
+
+    /**
      * Observable flow of the idle RAM eviction timeout in minutes before background model unloading.
      */
     val ramEvictionMinutesFlow: Flow<Int>
@@ -155,6 +160,16 @@ interface UserPreferencesStore {
      * Persists the haptic feedback preference.
      */
     suspend fun setHapticFeedbackEnabled(enabled: Boolean)
+
+    /**
+     * Returns whether automatic context summarization for long chats is enabled.
+     */
+    suspend fun isAutoSummarizeEnabled(): Boolean
+
+    /**
+     * Persists the automatic context summarization preference.
+     */
+    suspend fun setAutoSummarizeEnabled(enabled: Boolean)
 
     /**
      * Returns the idle RAM eviction timeout in minutes.
@@ -314,6 +329,19 @@ class UserPreferencesStoreImpl(
                 }
             }.map { prefs ->
                 prefs[KEY_HAPTIC_FEEDBACK] ?: true
+            }.distinctUntilChanged()
+
+    override val autoSummarizeEnabledFlow: Flow<Boolean> =
+        dataStore.data
+            .catch { exception ->
+                if (exception is IOException) {
+                    Timber.e(exception, "UserPreferencesStoreImpl: Error reading preferences, emitting empty preferences")
+                    emit(emptyPreferences())
+                } else {
+                    throw exception
+                }
+            }.map { prefs ->
+                prefs[KEY_AUTO_SUMMARIZE] ?: true
             }.distinctUntilChanged()
 
     override val ramEvictionMinutesFlow: Flow<Int> =
@@ -534,6 +562,14 @@ class UserPreferencesStoreImpl(
         }
     }
 
+    override suspend fun isAutoSummarizeEnabled(): Boolean = autoSummarizeEnabledFlow.first()
+
+    override suspend fun setAutoSummarizeEnabled(enabled: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[KEY_AUTO_SUMMARIZE] = enabled
+        }
+    }
+
     override suspend fun getRamEvictionMinutes(): Int = ramEvictionMinutesFlow.first()
 
     override suspend fun setRamEvictionMinutes(minutes: Int) {
@@ -600,6 +636,7 @@ class UserPreferencesStoreImpl(
         private val KEY_WIFI_ONLY_DOWNLOAD = booleanPreferencesKey("wifi_only_download")
         private val KEY_SHOW_LINE_NUMBERS = booleanPreferencesKey("show_line_numbers")
         private val KEY_HAPTIC_FEEDBACK = booleanPreferencesKey("haptic_feedback_enabled")
+        private val KEY_AUTO_SUMMARIZE = booleanPreferencesKey("auto_summarize_long_chats")
         private val KEY_RAM_EVICTION_MINUTES = intPreferencesKey("ram_eviction_minutes")
         private val KEY_CODE_THEME = stringPreferencesKey("code_block_theme")
         private val KEY_SHOW_LANGUAGE_LABEL = booleanPreferencesKey("code_show_language_label")

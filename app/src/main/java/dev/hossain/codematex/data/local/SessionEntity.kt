@@ -17,6 +17,10 @@ data class SessionEntity(
     val messageCount: Int,
     val lastActiveAt: Long,
     val modelUsed: String,
+    @ColumnInfo(defaultValue = "NULL")
+    val compactedSummary: String? = null,
+    @ColumnInfo(defaultValue = "NULL")
+    val compactedAfterMessageId: String? = null,
 )
 
 @Entity(

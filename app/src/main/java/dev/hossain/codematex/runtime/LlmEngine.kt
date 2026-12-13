@@ -57,9 +57,15 @@ interface LlmEngine {
      * Replays prior [messages] into the model's KV-cache context, keeping only the newest turns
      * that fit within the engine's context window.
      *
+     * @param messages Prior conversation messages in chronological order.
+     * @param priorSummary Optional compaction summary seeded ahead of [messages] and counted
+     *   against the context budget.
      * @return how many messages were restored and how many older messages were dropped.
      */
-    suspend fun restoreHistory(messages: List<ChatMessage>): HistoryRestoreResult
+    suspend fun restoreHistory(
+        messages: List<ChatMessage>,
+        priorSummary: String? = null,
+    ): HistoryRestoreResult
 
     /**
      * Returns the currently active execution [Backend] (CPU, GPU, or NPU), or `null` if uninitialized.

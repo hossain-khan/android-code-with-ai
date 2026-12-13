@@ -34,6 +34,8 @@ interface ChatSessionRepository {
         messages: List<ChatMessage>,
         sessionId: String? = null,
         modelUsed: String? = null,
+        compactedSummary: String? = null,
+        compactedAfterMessageId: String? = null,
     ): String
 
     /**

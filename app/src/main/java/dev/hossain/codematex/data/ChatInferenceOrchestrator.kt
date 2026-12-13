@@ -7,8 +7,11 @@ import dev.hossain.codematex.data.model.TutorPersona
 import dev.hossain.codematex.data.repository.ChatSessionRepository
 import dev.hossain.codematex.data.repository.ModelConfigStore
 import dev.hossain.codematex.data.repository.UserPreferencesStore
+import dev.hossain.codematex.domain.compaction.CompactionOutcome
+import dev.hossain.codematex.domain.compaction.ContextCompactor
 import dev.hossain.codematex.runtime.BackendFailureException
 import dev.hossain.codematex.runtime.DEV_STUB_MODEL_PATH
+import dev.hossain.codematex.runtime.HistoryBudgeter
 import dev.hossain.codematex.runtime.LlmEngine
 import dev.hossain.codematex.runtime.LlmEngine.Backend
 import dev.hossain.codematex.runtime.LowMemoryException
@@ -138,6 +141,17 @@ interface ChatInferenceOrchestrator {
     fun isModelLoaded(modelPath: String): Boolean = false
 
     /**
+     * Checks context-window usage after a completed turn and summarizes/compacts older turns if
+     * auto-summarization is enabled and usage exceeds the threshold.
+     */
+    suspend fun compactIfNeeded(messages: List<ChatMessage>): CompactionOutcome = CompactionOutcome.NotNeeded
+
+    /**
+     * Returns the current `(compactedSummary, compactedAfterMessageId)` metadata for persistence.
+     */
+    fun getCompactionMetadata(): Pair<String?, String?> = null to null
+
+    /**
      * Sends [input] to the LLM and returns a [Flow] of inference events.
      *
      * The flow emits [ChatInferenceEvent.Token] for each partial token,
@@ -163,6 +177,7 @@ class DefaultChatInferenceOrchestrator(
     private val topicPromptProvider: TopicPromptProvider,
     private val systemMemoryManager: SystemMemoryManager,
     private val userPreferencesStore: UserPreferencesStore,
+    private val contextCompactor: ContextCompactor,
 ) : ChatInferenceOrchestrator {
     @Volatile
     private var activeModel: AiModel? = null
@@ -179,6 +194,12 @@ class DefaultChatInferenceOrchestrator(
     @Volatile
     private var activeMessages: List<ChatMessage> = emptyList()
 
+    @Volatile
+    private var activeCompactedSummary: String? = null
+
+    @Volatile
+    private var activeCompactedAfterMessageId: String? = null
+
     private val reloadMutex = Mutex()
 
     override fun isModelLoaded(modelPath: String): Boolean = llmEngine.isModelLoaded(modelPath)
@@ -188,6 +209,8 @@ class DefaultChatInferenceOrchestrator(
         topic: CodingTopic,
         persona: TutorPersona,
         messages: List<ChatMessage>,
+        compactedSummary: String? = null,
+        compactedAfterMessageId: String? = null,
     ) {
         // Pre-flight memory headroom check:
         // If model is a real downloaded model (not a stub), verify the device has sufficient available RAM.
@@ -245,12 +268,14 @@ class DefaultChatInferenceOrchestrator(
         )
         Timber.d("ChatInferenceOrchestrator: Model initialized successfully")
 
-        if (messages.isNotEmpty()) {
+        val turnsToRestore = HistoryBudgeter.messagesAfter(messages, compactedAfterMessageId)
+        if (turnsToRestore.isNotEmpty() || !compactedSummary.isNullOrBlank()) {
             Timber.d(
-                "ChatInferenceOrchestrator: Restoring %d messages to conversation context",
-                messages.size,
+                "ChatInferenceOrchestrator: Restoring %d messages (hasSummary=%b) to conversation context",
+                turnsToRestore.size,
+                !compactedSummary.isNullOrBlank(),
             )
-            llmEngine.restoreHistory(messages)
+            llmEngine.restoreHistory(turnsToRestore, priorSummary = compactedSummary)
         }
     }
 
@@ -278,11 +303,30 @@ class DefaultChatInferenceOrchestrator(
                     rawMessages
                 }
 
+            val persistedSession =
+                sessionId?.let { id ->
+                    try {
+                        sessionRepository.getSession(id)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Timber.w(e, "ChatInferenceOrchestrator: Failed to load compaction metadata for session '%s'", id)
+                        null
+                    }
+                }
+            val isReinitializingUnsavedChat = sessionId == null && existingMessages.isNotEmpty() && activeSessionId == null
+            val sessionCompactedSummary =
+                if (isReinitializingUnsavedChat) activeCompactedSummary else persistedSession?.compactedSummary
+            val sessionCompactedAfterMessageId =
+                if (isReinitializingUnsavedChat) activeCompactedAfterMessageId else persistedSession?.compactedAfterMessageId
+
             loadModelAndRestoreHistory(
                 model = model,
                 topic = topic,
                 persona = persona,
                 messages = messagesToDisplay,
+                compactedSummary = sessionCompactedSummary,
+                compactedAfterMessageId = sessionCompactedAfterMessageId,
             )
 
             activeModel = model
@@ -290,6 +334,8 @@ class DefaultChatInferenceOrchestrator(
             activePersona = persona
             activeSessionId = sessionId
             activeMessages = messagesToDisplay
+            activeCompactedSummary = sessionCompactedSummary
+            activeCompactedAfterMessageId = sessionCompactedAfterMessageId
 
             Result.success(messagesToDisplay)
         } catch (e: CancellationException) {
@@ -313,6 +359,8 @@ class DefaultChatInferenceOrchestrator(
         activePersona = persona
         activeMessages = emptyList()
         activeSessionId = null
+        activeCompactedSummary = null
+        activeCompactedAfterMessageId = null
         val devProfile = userPreferencesStore.getDeveloperProfile()
         llmEngine.resetConversation(
             topicPromptProvider.buildSystemPrompt(topic, persona, devProfile),
@@ -334,8 +382,9 @@ class DefaultChatInferenceOrchestrator(
             topicPromptProvider.buildSystemPrompt(topic, persona, devProfile),
             configStore.config,
         )
-        if (messages.isNotEmpty()) {
-            llmEngine.restoreHistory(messages)
+        val turnsToRestore = HistoryBudgeter.messagesAfter(messages, activeCompactedAfterMessageId)
+        if (turnsToRestore.isNotEmpty() || !activeCompactedSummary.isNullOrBlank()) {
+            llmEngine.restoreHistory(turnsToRestore, priorSummary = activeCompactedSummary)
         }
     }
 
@@ -348,6 +397,49 @@ class DefaultChatInferenceOrchestrator(
             maxTokens = llmEngine.maxContextTokens(),
         )
     }
+
+    override suspend fun compactIfNeeded(messages: List<ChatMessage>): CompactionOutcome {
+        if (!userPreferencesStore.isAutoSummarizeEnabled()) {
+            return CompactionOutcome.NotNeeded
+        }
+        val currentModel = activeModel ?: return CompactionOutcome.NotNeeded
+        val currentTopic = activeTopic ?: return CompactionOutcome.NotNeeded
+        val devProfile = userPreferencesStore.getDeveloperProfile()
+        val systemInstruction = topicPromptProvider.buildSystemPrompt(currentTopic, activePersona, devProfile)
+        val modelConfig = configStore.getConfig(currentModel.id)
+
+        val outcome =
+            contextCompactor.compactIfNeeded(
+                messages = messages,
+                systemInstruction = systemInstruction,
+                modelConfig = modelConfig,
+                priorSummary = activeCompactedSummary,
+                compactedAfterMessageId = activeCompactedAfterMessageId,
+            )
+        when (outcome) {
+            is CompactionOutcome.Summarized -> {
+                activeCompactedSummary = outcome.summary
+                activeCompactedAfterMessageId = outcome.compactedAfterMessageId
+                activeMessages = messages
+            }
+
+            is CompactionOutcome.Truncated -> {
+                if (outcome.compactedAfterMessageId != null) {
+                    activeCompactedAfterMessageId = outcome.compactedAfterMessageId
+                }
+                activeMessages = messages
+            }
+
+            CompactionOutcome.NotNeeded,
+            is CompactionOutcome.Failed,
+            -> {
+                // Keep existing metadata unchanged.
+            }
+        }
+        return outcome
+    }
+
+    override fun getCompactionMetadata(): Pair<String?, String?> = activeCompactedSummary to activeCompactedAfterMessageId
 
     override suspend fun sendMessage(
         input: String,
@@ -384,6 +476,8 @@ class DefaultChatInferenceOrchestrator(
                                 topic = currentTopic,
                                 persona = activePersona,
                                 messages = historyToRestore,
+                                compactedSummary = activeCompactedSummary,
+                                compactedAfterMessageId = activeCompactedAfterMessageId,
                             )
                         }
                     }
@@ -391,12 +485,13 @@ class DefaultChatInferenceOrchestrator(
             } else if (llmEngine.needsHistoryRestoration()) {
                 reloadMutex.withLock {
                     if (llmEngine.needsHistoryRestoration()) {
-                        if (historyToRestore.isNotEmpty()) {
+                        val turnsToRestore = HistoryBudgeter.messagesAfter(historyToRestore, activeCompactedAfterMessageId)
+                        if (turnsToRestore.isNotEmpty() || !activeCompactedSummary.isNullOrBlank()) {
                             Timber.i(
                                 "ChatInferenceOrchestrator [RESTORE_AFTER_CANCEL]: Conversation was cancelled or reset. Restoring %d messages before inference.",
-                                historyToRestore.size,
+                                turnsToRestore.size,
                             )
-                            llmEngine.restoreHistory(historyToRestore)
+                            llmEngine.restoreHistory(turnsToRestore, priorSummary = activeCompactedSummary)
                         }
                     }
                 }
@@ -441,11 +536,12 @@ class DefaultChatInferenceOrchestrator(
                     Timber.w(e, "ChatInferenceOrchestrator: Backend ${e.failedBackend} failed, signaling retry boundary")
                     send(ChatInferenceEvent.BackendFailed(e.failedBackend))
 
-                    if (historyToRestore.isNotEmpty()) {
+                    val fallbackTurns = HistoryBudgeter.messagesAfter(historyToRestore, activeCompactedAfterMessageId)
+                    if (fallbackTurns.isNotEmpty() || !activeCompactedSummary.isNullOrBlank()) {
                         Timber.d(
-                            "ChatInferenceOrchestrator: Restoring ${historyToRestore.size} messages to fallback session before retry",
+                            "ChatInferenceOrchestrator: Restoring ${fallbackTurns.size} messages to fallback session before retry",
                         )
-                        llmEngine.restoreHistory(historyToRestore)
+                        llmEngine.restoreHistory(fallbackTurns, priorSummary = activeCompactedSummary)
                     }
                 }
             }

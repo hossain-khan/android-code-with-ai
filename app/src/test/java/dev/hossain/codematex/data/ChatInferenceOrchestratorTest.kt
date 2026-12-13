@@ -11,6 +11,9 @@ import dev.hossain.codematex.data.repository.FakeModelConfigStore
 import dev.hossain.codematex.data.repository.FakeUserPreferencesStore
 import dev.hossain.codematex.data.repository.ModelConfigStore
 import dev.hossain.codematex.data.repository.testModel
+import dev.hossain.codematex.data.repository.testSession
+import dev.hossain.codematex.domain.compaction.CompactionOutcome
+import dev.hossain.codematex.domain.compaction.SummarizationContextCompactor
 import dev.hossain.codematex.runtime.DEV_STUB_MODEL_PATH
 import dev.hossain.codematex.runtime.FakeLlmEngine
 import dev.hossain.codematex.runtime.LlmEngine
@@ -43,6 +46,7 @@ class ChatInferenceOrchestratorTest {
             topicPromptProvider = topicPromptProvider,
             systemMemoryManager = memoryManager,
             userPreferencesStore = userPreferencesStore,
+            contextCompactor = SummarizationContextCompactor(fakeEngine),
         )
 
     private fun testModel() =
@@ -675,6 +679,104 @@ class ChatInferenceOrchestratorTest {
             // Does not restore session 1 messages into session 2
             assertThat(fakeEngine.restoreHistoryCalls).isEqualTo(1)
             assertThat(fakeEngine.restoredMessages.last()).containsExactlyElementsIn(session1Messages)
+        }
+
+    @Test
+    fun `reopening compacted session restores only turns after compactedAfterMessageId with priorSummary`() =
+        runTest {
+            val m1 = ChatMessage.User("Old question", id = "u1")
+            val m2 = ChatMessage.Agent("Old answer", id = "a1")
+            val m3 = ChatMessage.User("Recent question", id = "u2")
+            val m4 = ChatMessage.Agent("Recent answer", id = "a2")
+            val session =
+                testSession(id = "compacted-session").copy(
+                    compactedSummary = "User asked about old topic.",
+                    compactedAfterMessageId = m2.id,
+                )
+            val orchestrator =
+                DefaultChatInferenceOrchestrator(
+                    llmEngine = fakeEngine,
+                    sessionRepository =
+                        FakeChatSessionRepository(
+                            sessions = listOf(session),
+                            messages = listOf(m1, m2, m3, m4),
+                        ),
+                    configStore = configStore,
+                    topicPromptProvider = topicPromptProvider,
+                    systemMemoryManager = fakeMemoryManager,
+                    userPreferencesStore = fakeUserPreferencesStore,
+                    contextCompactor = SummarizationContextCompactor(fakeEngine),
+                )
+
+            val result =
+                orchestrator.initialize(
+                    model = testModel(),
+                    topic = CodingTopic.KOTLIN,
+                    sessionId = session.id,
+                    existingMessages = emptyList(),
+                )
+
+            assertThat(result.isSuccess).isTrue()
+            assertThat(result.getOrThrow()).containsExactly(m1, m2, m3, m4).inOrder()
+            assertThat(fakeEngine.restoredMessages.single()).containsExactly(m3, m4).inOrder()
+            assertThat(fakeEngine.restoredSummaries.single()).isEqualTo("User asked about old topic.")
+        }
+
+    @Test
+    fun `compactIfNeeded returns NotNeeded when auto-summarize is disabled`() =
+        runTest {
+            val prefs = FakeUserPreferencesStore(initialAutoSummarize = false)
+            fakeEngine.isInitializedValue = true
+            fakeEngine.maxContextTokensValue = 2000
+            fakeEngine.currentTokenCountValue = 1800
+            val orchestrator = createOrchestrator(userPreferencesStore = prefs)
+
+            orchestrator.initialize(
+                model = testModel(),
+                topic = CodingTopic.KOTLIN,
+                sessionId = null,
+                existingMessages = emptyList(),
+            )
+            val outcome = orchestrator.compactIfNeeded(listOf(ChatMessage.User("Hi"), ChatMessage.Agent("Hello")))
+
+            assertThat(outcome).isEqualTo(CompactionOutcome.NotNeeded)
+            assertThat(fakeEngine.resetCalls).isEqualTo(0)
+        }
+
+    @Test
+    fun `reinitializing unsaved chat preserves in-memory compaction metadata`() =
+        runTest {
+            val m1 = ChatMessage.User("Old Q", id = "u1")
+            val m2 = ChatMessage.Agent("Old A", id = "a1")
+            val m3 = ChatMessage.User("New Q", id = "u2")
+            val m4 = ChatMessage.Agent("New A", id = "a2")
+            fakeEngine.isInitializedValue = true
+            fakeEngine.maxContextTokensValue = 2000
+            fakeEngine.currentTokenCountValue = 1600
+            fakeEngine.responseTokens = listOf("Compacted summary")
+            val orchestrator = createOrchestrator()
+
+            orchestrator.initialize(
+                model = testModel(),
+                topic = CodingTopic.KOTLIN,
+                sessionId = null,
+                existingMessages = emptyList(),
+            )
+            // Compact unsaved session with low headroom to record a truncation boundary.
+            fakeEngine.currentTokenCountValue = 1920
+            fakeEngine.restoreMessageLimit = 2
+            orchestrator.compactIfNeeded(listOf(m1, m2, m3, m4))
+
+            // Reinitialize the same unsaved chat (sessionId == null, existingMessages non-empty).
+            fakeEngine.restoreMessageLimit = Int.MAX_VALUE
+            orchestrator.initialize(
+                model = testModel(),
+                topic = CodingTopic.KOTLIN,
+                sessionId = null,
+                existingMessages = listOf(m1, m2, m3, m4),
+            )
+
+            assertThat(fakeEngine.restoredMessages.last()).containsExactly(m3, m4).inOrder()
         }
 
     /** Drops the post-turn usage snapshot so assertions can focus on streaming events. */

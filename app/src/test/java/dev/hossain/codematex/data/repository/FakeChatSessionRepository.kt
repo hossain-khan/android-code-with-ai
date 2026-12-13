@@ -28,15 +28,20 @@ class FakeChatSessionRepository(
 
     override suspend fun getMessages(sessionId: String): List<ChatMessage> = messages
 
+    var savedCompactionMetadata = mutableListOf<Pair<String?, String?>>()
+
     override suspend fun saveSession(
         topic: CodingTopic,
         messages: List<ChatMessage>,
         sessionId: String?,
         modelUsed: String?,
+        compactedSummary: String?,
+        compactedAfterMessageId: String?,
     ): String {
         if (saveException != null) throw saveException!!
         val effectiveSessionId = sessionId ?: "generated-session-id"
         savedSessions.add(Triple(topic, messages, sessionId))
+        savedCompactionMetadata.add(compactedSummary to compactedAfterMessageId)
         return effectiveSessionId
     }
 

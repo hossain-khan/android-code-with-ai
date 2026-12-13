@@ -38,6 +38,8 @@ class ChatSessionRepositoryImpl(
         messages: List<ChatMessage>,
         sessionId: String?,
         modelUsed: String?,
+        compactedSummary: String?,
+        compactedAfterMessageId: String?,
     ): String {
         val startTime = System.currentTimeMillis()
         val effectiveSessionId = sessionId ?: UUID.randomUUID().toString()
@@ -59,6 +61,8 @@ class ChatSessionRepositoryImpl(
                 messageCount = messages.size,
                 lastActiveAt = System.currentTimeMillis(),
                 modelUsed = modelUsed ?: "unknown",
+                compactedSummary = compactedSummary,
+                compactedAfterMessageId = compactedAfterMessageId,
             ),
             messages.mapIndexed { index, msg ->
                 msg.toMessageEntity(effectiveSessionId, index)
@@ -97,6 +101,8 @@ class ChatSessionRepositoryImpl(
             messageCount = messageCount,
             lastActiveAt = lastActiveAt,
             modelUsed = modelUsed,
+            compactedSummary = compactedSummary,
+            compactedAfterMessageId = compactedAfterMessageId,
         )
 
     private fun MessageEntity.toChatMessage(): ChatMessage {

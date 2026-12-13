@@ -44,6 +44,7 @@ object DatabaseGraph {
                     SessionDatabase.MIGRATION_1_2,
                     SessionDatabase.MIGRATION_2_3,
                     SessionDatabase.MIGRATION_3_4,
+                    SessionDatabase.MIGRATION_4_5,
                 )
         if (policy.allowDestructiveMigration) {
             // Debug-only safety net: recreate the database when there is no matching migration.
