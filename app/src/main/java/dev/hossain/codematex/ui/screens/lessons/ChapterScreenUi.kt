@@ -67,6 +67,7 @@ import dev.hossain.codematex.ui.animation.LessonCardSharedKey
 import dev.hossain.codematex.ui.animation.LessonTitleSharedKey
 import dev.hossain.codematex.ui.animation.sharedBoundsNav
 import dev.hossain.codematex.ui.animation.sharedElementNav
+import dev.hossain.codematex.ui.component.CourseSourceBadge
 import dev.hossain.codematex.ui.component.TooltipIconButton
 import dev.hossain.codematex.ui.component.accessibleFocusOutline
 import dev.hossain.codematex.ui.component.adaptiveScrollbar
@@ -252,6 +253,9 @@ private fun CourseProgressHeader(
     val visualInfo = course.topic.visualInfo
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(course.description, style = MaterialTheme.typography.bodyLarge)
+        course.source?.let { source ->
+            CourseSourceBadge(source = source)
+        }
         Text(
             "${state.progress.completedLessons}/${state.progress.totalLessons} lessons complete",
             style = MaterialTheme.typography.labelLarge,

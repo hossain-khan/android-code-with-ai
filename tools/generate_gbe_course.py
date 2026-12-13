@@ -369,6 +369,7 @@ def generate_course_content(repo_path, output_path):
     lines = []
     lines.append("package dev.hossain.codematex.data.repository.course")
     lines.append("")
+    lines.append("import dev.hossain.codematex.data.model.CourseSource")
     lines.append("import dev.hossain.codematex.data.model.LearningChapter")
     lines.append("import dev.hossain.codematex.data.model.LearningCourse")
     lines.append("import dev.hossain.codematex.data.model.LearningLesson")
@@ -399,6 +400,12 @@ def generate_course_content(repo_path, output_path):
     lines.append("                concurrency, standard library, and systems programming.")
     lines.append('                """.trimIndent(),')
     lines.append("            version = 1,")
+    lines.append("            source =")
+    lines.append("                CourseSource(")
+    lines.append('                    label = "Community • Go by Example",')
+    lines.append('                    sourceUrl = "https://github.com/mmcgrana/gobyexample",')
+    lines.append("                    isOfficial = false,")
+    lines.append("                ),")
     lines.append("            chapters =")
     lines.append("                listOf(")
 

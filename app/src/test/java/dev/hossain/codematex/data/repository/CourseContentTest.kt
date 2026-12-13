@@ -484,6 +484,40 @@ class CourseContentTest {
         }
     }
 
+    @Test
+    fun `imported official and community courses declare source attribution`() {
+        val officialCourses =
+            listOf(
+                KotlinTourBeginnerCourseContent.course,
+                KotlinTourIntermediateCourseContent.course,
+                RustByExampleCourseContent.course,
+            )
+        officialCourses.forEach { course ->
+            val source = course.source
+            assertThat(source).isNotNull()
+            assertThat(source!!.isOfficial).isTrue()
+            assertThat(source.sourceUrl).startsWith("https://github.com/")
+        }
+
+        val goByExampleSource = GoByExampleCourseContent.course.source
+        assertThat(goByExampleSource).isNotNull()
+        assertThat(goByExampleSource!!.isOfficial).isFalse()
+        assertThat(goByExampleSource.sourceUrl).isEqualTo("https://github.com/mmcgrana/gobyexample")
+
+        val foundationsCourses =
+            listOf(
+                KotlinCourseContent.course,
+                PythonCourseContent.course,
+                TypeScriptCourseContent.course,
+                GoCourseContent.course,
+                RustCourseContent.course,
+                SwiftCourseContent.course,
+            )
+        foundationsCourses.forEach { course ->
+            assertThat(course.source).isNull()
+        }
+    }
+
     private fun <T : Comparable<T>> isStrictlyIncreasing(values: List<T>): Boolean =
         values.zipWithNext().all { (first, second) -> first < second }
 }

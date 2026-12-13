@@ -1,5 +1,6 @@
 package dev.hossain.codematex.data.repository.course
 
+import dev.hossain.codematex.data.model.CourseSource
 import dev.hossain.codematex.data.model.LearningChapter
 import dev.hossain.codematex.data.model.LearningCourse
 import dev.hossain.codematex.data.model.LearningLesson
@@ -30,6 +31,12 @@ object GoByExampleCourseContent {
                 concurrency, standard library, and systems programming.
                 """.trimIndent(),
             version = 1,
+            source =
+                CourseSource(
+                    label = "Community • Go by Example",
+                    sourceUrl = "https://github.com/mmcgrana/gobyexample",
+                    isOfficial = false,
+                ),
             chapters =
                 listOf(
                     chapter(

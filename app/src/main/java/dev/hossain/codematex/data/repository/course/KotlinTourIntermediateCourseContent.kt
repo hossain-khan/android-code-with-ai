@@ -1,5 +1,6 @@
 package dev.hossain.codematex.data.repository.course
 
+import dev.hossain.codematex.data.model.CourseSource
 import dev.hossain.codematex.data.model.LearningChapter
 import dev.hossain.codematex.data.model.LearningCourse
 import dev.hossain.codematex.data.model.LearningLesson
@@ -26,6 +27,12 @@ object KotlinTourIntermediateCourseContent {
                 Take your Kotlin understanding to the next level with official JetBrains guidance on extension functions, scope functions, receiver lambdas, delegation, and modern API design.
                 """.trimIndent(),
             version = 1,
+            source =
+                CourseSource(
+                    label = "Official • JetBrains",
+                    sourceUrl = "https://github.com/JetBrains/kotlin-web-site",
+                    isOfficial = true,
+                ),
             chapters =
                 listOf(
                     chapter(

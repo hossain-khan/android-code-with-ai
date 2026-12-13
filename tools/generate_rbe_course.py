@@ -223,6 +223,7 @@ def generate_course_content(repo_path, output_path):
     lines = []
     lines.append("package dev.hossain.codematex.data.repository.course")
     lines.append("")
+    lines.append("import dev.hossain.codematex.data.model.CourseSource")
     lines.append("import dev.hossain.codematex.data.model.LearningChapter")
     lines.append("import dev.hossain.codematex.data.model.LearningCourse")
     lines.append("import dev.hossain.codematex.data.model.LearningLesson")
@@ -251,6 +252,12 @@ def generate_course_content(repo_path, output_path):
     lines.append("            title = \"Rust by Example\",")
     lines.append("            description = \"A complete collection of runnable examples illustrating Rust concepts and the standard library.\",")
     lines.append("            version = 1,")
+    lines.append("            source =")
+    lines.append("                CourseSource(")
+    lines.append("                    label = \"Official • Rust\",")
+    lines.append("                    sourceUrl = \"https://github.com/rust-lang/rust-by-example\",")
+    lines.append("                    isOfficial = true,")
+    lines.append("                ),")
     lines.append("            chapters =")
     lines.append("                listOf(")
 
