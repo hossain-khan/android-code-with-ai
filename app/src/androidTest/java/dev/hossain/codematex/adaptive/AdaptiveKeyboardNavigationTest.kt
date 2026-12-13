@@ -201,7 +201,7 @@ class AdaptiveKeyboardNavigationTest {
             }
         }
 
-        // Flip touch mode so focusManager.clearFocus() leaves no node focused
+        // Enter touch mode so the click focuses the field and Escape's clearFocus() leaves nothing focused
         InstrumentationRegistry.getInstrumentation().setInTouchMode(true)
         composeTestRule.onNodeWithTag(inputTag).performClick()
         composeTestRule.waitForIdle()

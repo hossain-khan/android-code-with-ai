@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -67,17 +68,13 @@ class ModelDownloadWorkerIntegrationTest {
                 modelName = "Test Model",
             )
 
-            val enqueued = workManager.getWorkInfosForUniqueWorkFlow(modelId).first { it.isNotEmpty() }.first()
+            val enqueued = awaitWorkInfo(modelId) { it.state == WorkInfo.State.ENQUEUED }
             assertThat(enqueued.state).isEqualTo(WorkInfo.State.ENQUEUED)
             assertThat(enqueued.constraints.requiredNetworkType).isEqualTo(NetworkType.UNMETERED)
 
             tracker.cancelDownload(modelId)
 
-            val cancelled =
-                workManager
-                    .getWorkInfosForUniqueWorkFlow(modelId)
-                    .first { infos -> infos.firstOrNull()?.state == WorkInfo.State.CANCELLED }
-                    .first()
+            val cancelled = awaitWorkInfo(modelId) { it.state == WorkInfo.State.CANCELLED }
             assertThat(cancelled.state).isEqualTo(WorkInfo.State.CANCELLED)
         }
 
@@ -95,8 +92,20 @@ class ModelDownloadWorkerIntegrationTest {
                 modelName = "Test Model 2",
             )
 
-            val enqueued = workManager.getWorkInfosForUniqueWorkFlow(modelId).first { it.isNotEmpty() }.first()
+            val enqueued = awaitWorkInfo(modelId) { it.state == WorkInfo.State.ENQUEUED }
             assertThat(enqueued.constraints.requiredNetworkType).isEqualTo(NetworkType.CONNECTED)
+        }
+
+    private suspend fun awaitWorkInfo(
+        modelId: String,
+        predicate: (WorkInfo) -> Boolean,
+    ): WorkInfo =
+        withTimeout(10_000L) {
+            val matchingList =
+                workManager
+                    .getWorkInfosForUniqueWorkFlow(modelId)
+                    .first { infos -> infos.firstOrNull()?.let(predicate) == true }
+            matchingList.first()
         }
 
     private class FakeDownloadPrefs(
