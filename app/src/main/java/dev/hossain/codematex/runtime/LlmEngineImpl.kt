@@ -473,7 +473,7 @@ class LlmEngineImpl(
                 return@withLock HistoryRestoreResult(0, plan.droppedMessageCount)
             }
 
-            return restoreWithFallback(plan)
+            return@withLock restoreWithFallback(plan)
         }
 
     /**

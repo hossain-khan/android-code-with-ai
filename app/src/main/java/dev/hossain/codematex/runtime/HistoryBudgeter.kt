@@ -37,13 +37,13 @@ object HistoryBudgeter {
         "Here is the prior conversation context. Do not respond to this message, just acknowledge it internally:\n\n"
     const val RESTORE_FOOTER = "--- End of prior conversation ---"
 
-    /** Worst case size of the "(N earlier messages omitted)" line, reserved in every budget. */
-    private const val OMITTED_LINE_RESERVE = "(%d earlier messages omitted)\n\n"
+    /** Format template for the "(N earlier messages omitted)" prompt line. */
+    private const val OMITTED_LINE_TEMPLATE = "(%d earlier messages omitted)\n\n"
 
     /**
      * Returns the prompt line telling the model that earlier turns were dropped.
      */
-    fun omittedLine(droppedMessageCount: Int): String = OMITTED_LINE_RESERVE.format(droppedMessageCount)
+    fun omittedLine(droppedMessageCount: Int): String = OMITTED_LINE_TEMPLATE.format(droppedMessageCount)
 
     /**
      * Selects the newest messages that fit within [maxTokens] `*` [budgetRatio].
@@ -66,7 +66,7 @@ object HistoryBudgeter {
         val budget = (maxTokens * budgetRatio).toInt()
         val overheadTokens =
             estimateRestoreOverhead(systemPrompt = systemPrompt) +
-                TokenEstimator.estimateTokens(OMITTED_LINE_RESERVE.format(conversation.size))
+                TokenEstimator.estimateTokens(OMITTED_LINE_TEMPLATE.format(conversation.size))
 
         val totalTokens = overheadTokens + conversation.sumOf { estimateMessageTokens(it) }
         if (totalTokens <= budget) {
@@ -88,8 +88,10 @@ object HistoryBudgeter {
             if (isNewestUnit && usedTokens + unitTokens > budget) {
                 // Always keep the newest turn, shrinking it if it alone is too large.
                 val trimmed = trimUnitToBudget(unit, availableTokens = budget - usedTokens)
-                kept.addFirst(trimmed)
-                truncated = true
+                if (trimmed.isNotEmpty()) {
+                    kept.addFirst(trimmed)
+                    truncated = true
+                }
                 break
             }
 
@@ -141,8 +143,10 @@ object HistoryBudgeter {
     }
 
     /**
-     * Shortens the newest unit to [availableTokens], trimming message text from the oldest message
-     * in the unit first (usually the user question) so the assistant's latest answer stays intact.
+     * Shortens the newest unit to [availableTokens]. Earlier messages in the unit (usually the
+     * user question) are kept intact and the newest message (usually the assistant answer) is
+     * shortened, so the seeded context still contains what was asked. Messages that do not fit at
+     * all are omitted.
      */
     private fun trimUnitToBudget(
         unit: List<ChatMessage>,

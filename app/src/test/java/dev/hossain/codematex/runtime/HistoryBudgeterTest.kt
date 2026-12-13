@@ -53,19 +53,38 @@ class HistoryBudgeterTest {
 
         val plan = HistoryBudgeter.selectForRestore(systemPrompt = null, messages = messages, maxTokens = 400)
 
-        val firstKept = plan.messages.first()
-        assertThat(firstKept).isInstanceOf(ChatMessage.User::class.java)
-        plan.messages.forEachIndexed { index, message ->
-            if (message is ChatMessage.Agent && index == 0) {
-                error("Plan started with an assistant message")
-            }
-        }
-        // Every assistant message is preceded by a user message.
+        assertThat(plan.messages.first()).isInstanceOf(ChatMessage.User::class.java)
         plan.messages.forEachIndexed { index, message ->
             if (message is ChatMessage.Agent) {
                 assertThat(plan.messages[index - 1]).isInstanceOf(ChatMessage.User::class.java)
             }
         }
+    }
+
+    @Test
+    fun `newest user question is kept intact while its oversized answer is shortened`() {
+        val question = user("How do coroutines suspend?")
+        val hugeAnswer = agent("a".repeat(20_000))
+
+        val plan = HistoryBudgeter.selectForRestore(systemPrompt = null, messages = listOf(question, hugeAnswer), maxTokens = 512)
+
+        assertThat(plan.truncatedNewestMessage).isTrue()
+        assertThat(plan.messages).hasSize(2)
+        val keptQuestion = plan.messages[0] as ChatMessage.User
+        val keptAnswer = plan.messages[1] as ChatMessage.Agent
+        assertThat(keptQuestion.content).isEqualTo(question.content)
+        assertThat(keptAnswer.content.length).isLessThan(hugeAnswer.content.length)
+    }
+
+    @Test
+    fun `unusable budget returns an empty plan without claiming truncation`() {
+        val messages = listOf(user("hello"))
+
+        val plan = HistoryBudgeter.selectForRestore(systemPrompt = null, messages = messages, maxTokens = 1)
+
+        assertThat(plan.messages).isEmpty()
+        assertThat(plan.droppedMessageCount).isEqualTo(1)
+        assertThat(plan.truncatedNewestMessage).isFalse()
     }
 
     @Test
