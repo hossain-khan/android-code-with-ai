@@ -137,4 +137,46 @@ class SummarizationContextCompactorTest {
             assertThat(fakeEngine.resetCalls).isEqualTo(1)
             assertThat(fakeEngine.restoreHistoryCalls).isEqualTo(1)
         }
+
+    @Test
+    fun `when all retained messages fit compactedAfterMessageId is null`() =
+        runTest {
+            val fakeEngine =
+                FakeLlmEngine().apply {
+                    isInitializedValue = true
+                    maxContextTokensValue = 4000
+                    currentTokenCountValue = 3200 // 80% >= 75%
+                    responseTokens = listOf("Brief summary.")
+                }
+            val compactor = SummarizationContextCompactor(fakeEngine)
+
+            val outcome = compactor.compactIfNeeded(sampleMessages, "System", ModelConfig()) as CompactionOutcome.Summarized
+
+            assertThat(outcome.compactedAfterMessageId).isNull()
+        }
+
+    @Test
+    fun `low headroom truncation preserves priorSummary and slices after compactedAfterMessageId`() =
+        runTest {
+            val fakeEngine =
+                FakeLlmEngine().apply {
+                    isInitializedValue = true
+                    maxContextTokensValue = 2000
+                    currentTokenCountValue = 1920 // low headroom -> fallbackToTruncation
+                }
+            val compactor = SummarizationContextCompactor(fakeEngine)
+
+            val outcome =
+                compactor.compactIfNeeded(
+                    messages = sampleMessages,
+                    systemInstruction = "System",
+                    modelConfig = ModelConfig(),
+                    priorSummary = "Earlier summary",
+                    compactedAfterMessageId = "a1",
+                )
+
+            assertThat(outcome).isEqualTo(CompactionOutcome.Truncated(retainedMessageCount = 4, droppedMessageCount = 0))
+            assertThat(fakeEngine.restoredSummaries.single()).isEqualTo("Earlier summary")
+            assertThat(fakeEngine.restoredMessages.single().map { it.id }).containsExactly("u2", "a2", "u3", "a3").inOrder()
+        }
 }

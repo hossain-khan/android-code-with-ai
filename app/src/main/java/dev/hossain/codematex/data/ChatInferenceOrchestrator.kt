@@ -400,6 +400,8 @@ class DefaultChatInferenceOrchestrator(
                 messages = messages,
                 systemInstruction = systemInstruction,
                 modelConfig = modelConfig,
+                priorSummary = activeCompactedSummary,
+                compactedAfterMessageId = activeCompactedAfterMessageId,
             )
         if (outcome is CompactionOutcome.Summarized) {
             activeCompactedSummary = outcome.summary

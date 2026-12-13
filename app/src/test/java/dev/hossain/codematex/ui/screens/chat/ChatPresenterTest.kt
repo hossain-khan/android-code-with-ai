@@ -1394,4 +1394,126 @@ class ChatPresenterTest {
                 assertThat(settledState.isPreparing).isFalse()
             }
         }
+
+    @Test
+    fun `given compactIfNeeded throws after Done - completed Agent message is preserved and isPreparing resets`() =
+        runTest {
+            val model = testModel(id = "litert-community/gemma-4-E2B-it-litert-lm", downloadStatus = DownloadStatus.DOWNLOADED)
+            val fakeModelRepo =
+                FakeModelRepository(
+                    availableModels = listOf(model),
+                    selectedModel = model,
+                )
+            val fakeOrchestrator =
+                FakeChatInferenceOrchestrator().apply {
+                    messageEvents = listOf(ChatInferenceEvent.Token("Valid answer"), ChatInferenceEvent.Done)
+                    onCompact = { throw IllegalStateException("Compaction boom") }
+                }
+
+            val presenter =
+                createPresenter(
+                    navigator = FakeNavigator(ChatScreen(CodingTopic.KOTLIN)),
+                    screen = ChatScreen(CodingTopic.KOTLIN),
+                    modelRepository = fakeModelRepo,
+                    sessionRepository = FakeChatSessionRepository(),
+                    chatInferenceOrchestrator = fakeOrchestrator,
+                )
+
+            presenter.test {
+                val initialState = expectMostRecentItem() as ChatScreen.State.Active
+                initialState.eventSink(ChatScreen.Event.SendMessage("Hello"))
+
+                val finalState = expectMostRecentItem() as ChatScreen.State.Active
+                assertThat(finalState.isPreparing).isFalse()
+                assertThat(finalState.isGenerating).isFalse()
+                val lastMessage = finalState.messages.last() as ChatMessage.Agent
+                assertThat(lastMessage.content).isEqualTo("Valid answer")
+                assertThat(lastMessage.isStreaming).isFalse()
+            }
+        }
+
+    @Test
+    fun `given saveSession throws during post-compaction save - Agent message is kept and saveErrorMessage is set`() =
+        runTest {
+            val model = testModel(id = "litert-community/gemma-4-E2B-it-litert-lm", downloadStatus = DownloadStatus.DOWNLOADED)
+            val fakeModelRepo =
+                FakeModelRepository(
+                    availableModels = listOf(model),
+                    selectedModel = model,
+                )
+            val sessionRepo = FakeChatSessionRepository()
+            val fakeOrchestrator =
+                FakeChatInferenceOrchestrator().apply {
+                    messageEvents = listOf(ChatInferenceEvent.Token("Valid answer"), ChatInferenceEvent.Done)
+                    onCompact = { sessionRepo.saveException = java.io.IOException("Disk full") }
+                    compactionOutcome =
+                        CompactionOutcome.Summarized(
+                            summary = "Summary",
+                            compactedAfterMessageId = "u1",
+                            retainedMessageCount = 2,
+                            droppedMessageCount = 2,
+                        )
+                }
+
+            val presenter =
+                createPresenter(
+                    navigator = FakeNavigator(ChatScreen(CodingTopic.KOTLIN)),
+                    screen = ChatScreen(CodingTopic.KOTLIN),
+                    modelRepository = fakeModelRepo,
+                    sessionRepository = sessionRepo,
+                    chatInferenceOrchestrator = fakeOrchestrator,
+                )
+
+            presenter.test {
+                val initialState = expectMostRecentItem() as ChatScreen.State.Active
+                initialState.eventSink(ChatScreen.Event.SendMessage("Hello"))
+
+                val finalState = expectMostRecentItem() as ChatScreen.State.Active
+                assertThat(finalState.isPreparing).isFalse()
+                assertThat(finalState.saveErrorMessage).isEqualTo("Disk full")
+                assertThat(finalState.messages.any { it is ChatMessage.Error }).isFalse()
+                assertThat(finalState.messages.any { it is ChatMessage.Agent && it.content == "Valid answer" }).isTrue()
+            }
+        }
+
+    @Test
+    fun `given Truncated or Failed compaction outcome - completes cleanly without divider`() =
+        runTest {
+            val model = testModel(id = "litert-community/gemma-4-E2B-it-litert-lm", downloadStatus = DownloadStatus.DOWNLOADED)
+            val fakeModelRepo =
+                FakeModelRepository(
+                    availableModels = listOf(model),
+                    selectedModel = model,
+                )
+            val fakeOrchestrator =
+                FakeChatInferenceOrchestrator().apply {
+                    messageEvents = listOf(ChatInferenceEvent.Token("Answer"), ChatInferenceEvent.Done)
+                    compactionOutcome = CompactionOutcome.Truncated(retainedMessageCount = 2, droppedMessageCount = 2)
+                }
+
+            val presenter =
+                createPresenter(
+                    navigator = FakeNavigator(ChatScreen(CodingTopic.KOTLIN)),
+                    screen = ChatScreen(CodingTopic.KOTLIN),
+                    modelRepository = fakeModelRepo,
+                    sessionRepository = FakeChatSessionRepository(),
+                    chatInferenceOrchestrator = fakeOrchestrator,
+                )
+
+            presenter.test {
+                val initialState = expectMostRecentItem() as ChatScreen.State.Active
+                initialState.eventSink(ChatScreen.Event.SendMessage("Hello"))
+
+                val truncatedState = expectMostRecentItem() as ChatScreen.State.Active
+                assertThat(truncatedState.isPreparing).isFalse()
+                assertThat(truncatedState.messages.none { it is ChatMessage.System }).isTrue()
+
+                fakeOrchestrator.compactionOutcome = CompactionOutcome.Failed("Reset failed")
+                truncatedState.eventSink(ChatScreen.Event.SendMessage("Follow-up"))
+
+                val failedState = expectMostRecentItem() as ChatScreen.State.Active
+                assertThat(failedState.isPreparing).isFalse()
+                assertThat(failedState.messages.none { it is ChatMessage.System }).isTrue()
+            }
+        }
 }

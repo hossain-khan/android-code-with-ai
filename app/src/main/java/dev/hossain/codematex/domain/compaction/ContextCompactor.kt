@@ -47,5 +47,7 @@ interface ContextCompactor {
         messages: List<ChatMessage>,
         systemInstruction: String?,
         modelConfig: ModelConfig,
+        priorSummary: String? = null,
+        compactedAfterMessageId: String? = null,
     ): CompactionOutcome
 }

@@ -368,6 +368,8 @@ class ChatPresenter(
                                                 val finalThroughput = throughputTracker.finalize()
                                                 throughputInfo = finalThroughput
                                                 isGenerating = false
+                                                // Block new turns across saveSession + post-turn compaction.
+                                                isPreparing = true
                                                 Timber.d(
                                                     "ChatPresenter: Inference completed. $finalThroughput (total tokens: ${throughputTracker.currentTokenCount})",
                                                 )
@@ -429,50 +431,12 @@ class ChatPresenter(
                                             }
                                         }
                                     }
-
-                                    if (turnCompletedNormally) {
-                                        isPreparing = true
-                                        try {
-                                            when (chatInferenceOrchestrator.compactIfNeeded(messages)) {
-                                                is CompactionOutcome.Summarized -> {
-                                                    val dividerText = SummarizationContextCompactor.COMPACTION_DIVIDER_TEXT
-                                                    if ((messages.lastOrNull() as? ChatMessage.System)?.info != dividerText) {
-                                                        messages = messages + ChatMessage.System(dividerText)
-                                                    }
-                                                    refreshContextUsage()
-                                                    if (screen.saveToHistory) {
-                                                        val (summary, afterId) = chatInferenceOrchestrator.getCompactionMetadata()
-                                                        currentSessionId =
-                                                            sessionRepository.saveSession(
-                                                                topic = screen.topic,
-                                                                messages = messages,
-                                                                sessionId = currentSessionId,
-                                                                modelUsed = modelName,
-                                                                compactedSummary = summary,
-                                                                compactedAfterMessageId = afterId,
-                                                            )
-                                                    }
-                                                }
-
-                                                is CompactionOutcome.Truncated -> {
-                                                    refreshContextUsage()
-                                                }
-
-                                                CompactionOutcome.NotNeeded,
-                                                is CompactionOutcome.Failed,
-                                                -> {
-                                                    // No UI update required
-                                                }
-                                            }
-                                        } finally {
-                                            isPreparing = false
-                                        }
-                                    }
                                 } catch (e: CancellationException) {
                                     if (isGenerating) {
                                         isGenerating = false
                                         chatInferenceOrchestrator.stop()
                                     }
+                                    isPreparing = false
                                     refreshContextUsage()
                                     val lastAgent = messages.lastOrNull() as? ChatMessage.Agent
                                     if (lastAgent != null && lastAgent.isStreaming) {
@@ -485,11 +449,63 @@ class ChatPresenter(
                                         "ChatPresenter: Inference failed after ${throughputTracker.currentTokenCount} tokens",
                                     )
                                     isGenerating = false
+                                    isPreparing = false
                                     chatInferenceOrchestrator.stop()
                                     refreshContextUsage()
                                     throughputInfo = "Error: ${e.message}"
                                     messages = messages.dropLast(1) + ChatMessage.Error(e.message ?: "Inference failed")
                                     initTrigger++
+                                }
+
+                                if (turnCompletedNormally) {
+                                    isPreparing = true
+                                    try {
+                                        when (chatInferenceOrchestrator.compactIfNeeded(messages)) {
+                                            is CompactionOutcome.Summarized -> {
+                                                val dividerText = SummarizationContextCompactor.COMPACTION_DIVIDER_TEXT
+                                                if ((messages.lastOrNull() as? ChatMessage.System)?.info != dividerText) {
+                                                    messages = messages + ChatMessage.System(dividerText)
+                                                }
+                                                refreshContextUsage()
+                                                if (screen.saveToHistory) {
+                                                    try {
+                                                        val (summary, afterId) = chatInferenceOrchestrator.getCompactionMetadata()
+                                                        currentSessionId =
+                                                            sessionRepository.saveSession(
+                                                                topic = screen.topic,
+                                                                messages = messages,
+                                                                sessionId = currentSessionId,
+                                                                modelUsed = modelName,
+                                                                compactedSummary = summary,
+                                                                compactedAfterMessageId = afterId,
+                                                            )
+                                                        saveErrorMessage = null
+                                                    } catch (e: CancellationException) {
+                                                        throw e
+                                                    } catch (e: Exception) {
+                                                        Timber.e(e, "ChatPresenter: Failed to save compacted session")
+                                                        saveErrorMessage = e.message ?: "Failed to save conversation"
+                                                    }
+                                                }
+                                            }
+
+                                            is CompactionOutcome.Truncated -> {
+                                                refreshContextUsage()
+                                            }
+
+                                            CompactionOutcome.NotNeeded,
+                                            is CompactionOutcome.Failed,
+                                            -> {
+                                                // No UI update required
+                                            }
+                                        }
+                                    } catch (e: CancellationException) {
+                                        throw e
+                                    } catch (e: Exception) {
+                                        Timber.e(e, "ChatPresenter: Post-turn compaction failed")
+                                    } finally {
+                                        isPreparing = false
+                                    }
                                 }
                             }
                         inferenceJob = job
