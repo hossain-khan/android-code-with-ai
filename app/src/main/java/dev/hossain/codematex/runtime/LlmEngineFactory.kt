@@ -162,7 +162,11 @@ class DefaultLlmEngineFactory(
                                 maxNumTokens = config.maxTokens,
                             )
 
-                        inferenceEngine = nativeEngineFactory.create(engineConfig).also { it.initialize() }
+                        inferenceEngine = nativeEngineFactory.create(engineConfig)
+                        // Initialize as a separate step so a throwing initialize() still leaves a
+                        // reference that the finally block can close (avoids leaking a partially
+                        // allocated native engine on fallback).
+                        inferenceEngine.initialize()
 
                         currentCoroutineContext().ensureActive()
 

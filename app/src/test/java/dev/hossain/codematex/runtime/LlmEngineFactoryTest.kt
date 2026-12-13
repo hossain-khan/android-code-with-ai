@@ -27,6 +27,7 @@ import android.os.Looper
 import android.os.UserHandle
 import android.view.Display
 import com.google.ai.edge.litertlm.EngineConfig
+import com.google.ai.edge.litertlm.LiteRtLmJniException
 import com.google.common.truth.Truth.assertThat
 import dev.hossain.codematex.data.model.ModelConfig
 import kotlinx.coroutines.CoroutineStart
@@ -106,6 +107,55 @@ class LlmEngineFactoryTest {
             assertThat(fakeEngine.closed).isFalse()
             assertThat(fakeConversation.closed).isFalse()
             assertThat(session.backend).isEqualTo(LlmEngine.Backend.GPU)
+        }
+
+    @Test
+    fun `createSession creates exactly one live conversation per initialization including fallback`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val failingEngine = FakeInferenceEngine()
+            val failingEngineInitializeError = LiteRtLmJniException("GPU unavailable")
+            failingEngine.onInitialize = { throw failingEngineInitializeError }
+
+            val workingEngine = FakeInferenceEngine()
+
+            val createdEngines = mutableListOf<InferenceEngine>()
+            val factory =
+                DefaultLlmEngineFactory(
+                    context = FakeContext(),
+                    backendFallbackStrategy = DefaultBackendFallbackStrategy(),
+                    nativeEngineFactory =
+                        object : NativeEngineFactory {
+                            override fun create(config: EngineConfig): InferenceEngine =
+                                if (createdEngines.isEmpty()) {
+                                    failingEngine.also { createdEngines.add(it) }
+                                } else {
+                                    workingEngine.also { createdEngines.add(it) }
+                                }
+                        },
+                )
+
+            val session =
+                factory.createSession(
+                    modelPath = "/data/model.bin",
+                    preferredBackend = LlmEngine.Backend.GPU,
+                    systemInstruction = systemInstruction,
+                    config = config,
+                )
+
+            // Fallback advanced past the failed backend and produced exactly one usable session.
+            assertThat(session.backend).isEqualTo(LlmEngine.Backend.CPU)
+            assertThat(session.conversation).isInstanceOf(FakeInferenceConversation::class.java)
+            assertThat(createdEngines).hasSize(2)
+
+            // The failed attempt created no conversation and released its native engine.
+            assertThat(failingEngine.createdConversations).isEmpty()
+            assertThat(failingEngine.closed).isTrue()
+
+            // The successful attempt created exactly one conversation, not two.
+            assertThat(workingEngine.createdConversations).hasSize(1)
+            assertThat(workingEngine.closed).isFalse()
+
+            session.close()
         }
 
     @Test

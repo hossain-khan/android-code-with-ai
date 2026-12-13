@@ -8,12 +8,16 @@ import com.google.ai.edge.litertlm.Message
 import com.google.common.truth.Truth.assertThat
 import dev.hossain.codematex.data.model.ChatMessage
 import dev.hossain.codematex.data.model.ModelConfig
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Before
 import org.junit.Test
@@ -1600,6 +1604,159 @@ class LlmEngineImplTest {
 
             assertThat(fakeConversation1.closed).isTrue()
             assertThat(newConversation.sentMessages).hasSize(1)
+        }
+
+    @Test
+    fun `initialize waits for in-flight cleanup before creating a fresh session`() =
+        runTest {
+            val testFactory = FakeLlmEngineFactory()
+            val testEngine = LlmEngineImpl(testFactory, StandardTestDispatcher(testScheduler))
+
+            val engineA = FakeInferenceEngine()
+            val conversationA = FakeInferenceConversation()
+            val engineB = FakeInferenceEngine()
+            val conversationB = FakeInferenceConversation()
+            testFactory.addSession(
+                testFactory.createFakeSession(engineA, conversationA, LlmEngine.Backend.GPU),
+            )
+            testFactory.addSession(
+                testFactory.createFakeSession(engineB, conversationB, LlmEngine.Backend.CPU),
+            )
+
+            testEngine.initialize(modelPath = "/models/a.litertlm", backend = LlmEngine.Backend.GPU)
+
+            // Hold engineMutex with an in-flight inference so cleanup cannot finish.
+            val inferenceJob =
+                launch {
+                    testEngine.runInference("hello") { _, _ -> }
+                }
+            runCurrent()
+
+            val cleanupJob = launch { testEngine.cleanup() }
+            runCurrent()
+
+            // A new initialization arrives while cleanup is still waiting for the mutex.
+            val initJob =
+                launch {
+                    testEngine.initialize(modelPath = "/models/b.litertlm", backend = LlmEngine.Backend.CPU)
+                }
+            runCurrent()
+
+            assertThat(engineA.closed).isFalse()
+            assertThat(conversationA.cancelled).isTrue()
+
+            conversationA.sentMessages
+                .single()
+                .callback
+                .onDone()
+            advanceUntilIdle()
+
+            inferenceJob.join()
+            cleanupJob.join()
+            initJob.join()
+
+            // Cleanup ran to completion before re-initialization, so no state was reused from
+            // the closed engine and the new session was created from scratch.
+            assertThat(engineA.closed).isTrue()
+            assertThat(conversationA.closed).isTrue()
+            assertThat(testFactory.createSessionRequests).hasSize(2)
+            assertThat(testEngine.isModelLoaded("/models/b.litertlm")).isTrue()
+            assertThat(testEngine.getActiveBackend()).isEqualTo(LlmEngine.Backend.CPU)
+        }
+
+    @Test
+    fun `cancelled initialization does not overwrite a newer session`() =
+        runTest {
+            val testFactory = FakeLlmEngineFactory()
+            val testEngine = LlmEngineImpl(testFactory, StandardTestDispatcher(testScheduler))
+
+            val engineA = FakeInferenceEngine()
+            val conversationA = FakeInferenceConversation()
+            val engineB = FakeInferenceEngine()
+            val conversationB = FakeInferenceConversation()
+            testFactory.addSession(
+                testFactory.createFakeSession(engineA, conversationA, LlmEngine.Backend.GPU),
+            )
+            testFactory.addSession(
+                testFactory.createFakeSession(engineB, conversationB, LlmEngine.Backend.CPU),
+            )
+
+            val releaseA = CompletableDeferred<Unit>()
+            testFactory.afterCreateSession = { session ->
+                if (session.engine === engineA) releaseA.await()
+            }
+
+            // Chat A starts initializing and stalls after the session was created.
+            val jobA =
+                launch {
+                    testEngine.initialize(modelPath = "/models/a.litertlm", backend = LlmEngine.Backend.GPU)
+                }
+            runCurrent()
+
+            // User navigates away mid-init, then opens chat B.
+            jobA.cancel()
+            testFactory.afterCreateSession = null
+            val jobB =
+                launch {
+                    testEngine.initialize(modelPath = "/models/b.litertlm", backend = LlmEngine.Backend.CPU)
+                }
+            releaseA.complete(Unit)
+            advanceUntilIdle()
+
+            jobB.join()
+
+            // A's cancelled init released its native handles and never became the active session.
+            assertThat(engineA.closed).isTrue()
+            assertThat(conversationA.closed).isTrue()
+            assertThat(testEngine.isModelLoaded("/models/b.litertlm")).isTrue()
+            assertThat(testEngine.getActiveBackend()).isEqualTo(LlmEngine.Backend.CPU)
+            assertThat(conversationB.sentMessages).isEmpty()
+        }
+
+    @Test
+    fun `switching model resets the chat conversation and applies the new sampler config`() =
+        runEngineTest {
+            val engine1 = FakeInferenceEngine()
+            val conv1 = FakeInferenceConversation()
+            val engine2 = FakeInferenceEngine()
+            val conv2 = FakeInferenceConversation()
+            factory.addSession(factory.createFakeSession(engine1, conv1, LlmEngine.Backend.GPU))
+            factory.addSession(factory.createFakeSession(engine2, conv2, LlmEngine.Backend.CPU))
+
+            engine.initialize(
+                modelPath = "/models/model1.bin",
+                backend = LlmEngine.Backend.GPU,
+                systemInstruction = "prompt one",
+                config = ModelConfig(maxTokens = 128, temperature = 0.2f, topK = 10, topP = 0.5f),
+            )
+
+            engine.initialize(
+                modelPath = "/models/model2.bin",
+                backend = LlmEngine.Backend.CPU,
+                systemInstruction = "prompt two",
+                config = ModelConfig(maxTokens = 512, temperature = 0.9f, topK = 40, topP = 0.95f),
+            )
+
+            // Old conversation and engine are released, and the new model was initialized with the new sampler config.
+            assertThat(conv1.closed).isTrue()
+            assertThat(engine1.closed).isTrue()
+            val newModelRequest = factory.createSessionRequests.last()
+            assertThat(newModelRequest.modelPath).isEqualTo("/models/model2.bin")
+            assertThat(newModelRequest.config.temperature).isEqualTo(0.9f)
+            assertThat(newModelRequest.config.topK).isEqualTo(40)
+
+            // The very next turn goes to the new conversation, not the old chat session.
+            val inferenceJob =
+                launch {
+                    engine.runInference("second question") { _, _ -> }
+                }
+            conv2.sentMessages
+                .single()
+                .callback
+                .onDone()
+            inferenceJob.join()
+            assertThat(conv1.sentMessages).isEmpty()
+            assertThat(conv2.sentMessages.single().input).isEqualTo("second question")
         }
 
     private fun textMessage(text: String): Message {
