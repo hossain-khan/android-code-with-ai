@@ -269,6 +269,12 @@ class LlmEngineImpl(
     ) {
         withContext(dispatcher) {
             isExecutingInference.set(true)
+            Timber.d(
+                "LlmEngineImpl [INFERENCE_START]: model='%s', backend=%s, inputChars=%d",
+                currentModelPath,
+                backend,
+                input.length,
+            )
             try {
                 suspendCancellableCoroutine<Unit> { cont ->
                     val callback =
@@ -287,6 +293,11 @@ class LlmEngineImpl(
                 }
             } finally {
                 isExecutingInference.set(false)
+                Timber.d(
+                    "LlmEngineImpl [INFERENCE_END]: model='%s', cancelled=%s",
+                    currentModelPath,
+                    isConversationCancelled,
+                )
             }
         }
     }
@@ -294,6 +305,9 @@ class LlmEngineImpl(
     override fun stop() {
         if (isExecutingInference.get()) {
             isConversationCancelled = true
+            Timber.d("LlmEngineImpl [STOP]: Cancelling in-flight inference for model='%s'", currentModelPath)
+        } else {
+            Timber.d("LlmEngineImpl [STOP]: No in-flight inference for model='%s'", currentModelPath)
         }
         try {
             conversation?.cancelProcess()
@@ -424,6 +438,11 @@ class LlmEngineImpl(
 
         withContext(dispatcher) {
             isExecutingInference.set(true)
+            Timber.d(
+                "LlmEngineImpl [HISTORY_RESTORE_START]: restoring %d messages on backend=%s",
+                priorMessages.size,
+                activeBackend ?: LlmEngine.Backend.CPU,
+            )
             try {
                 suspendCancellableCoroutine<Unit> { cont ->
                     val callback =
@@ -443,6 +462,7 @@ class LlmEngineImpl(
                 }
             } finally {
                 isExecutingInference.set(false)
+                Timber.d("LlmEngineImpl [HISTORY_RESTORE_END]: context restoration finished")
             }
         }
     }
