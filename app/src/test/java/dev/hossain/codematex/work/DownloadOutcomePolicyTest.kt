@@ -186,4 +186,22 @@ class DownloadOutcomePolicyTest {
 
         assertThat(outcome).isEqualTo(DownloadOutcome.Failed("Download request error (HTTP 400)."))
     }
+
+    @Test
+    fun `humanReadableReason formats remaining permanent and retry-exhausted errors`() {
+        assertThat(DownloadOutcomePolicy.humanReadableReason(ModelDownloadException.HttpError(408)))
+            .isEqualTo("Request timed out (HTTP 408).")
+        assertThat(DownloadOutcomePolicy.humanReadableReason(ModelDownloadException.HttpError(429)))
+            .isEqualTo("Rate limited (HTTP 429). Try again later.")
+        assertThat(DownloadOutcomePolicy.humanReadableReason(ModelDownloadException.HttpError(301)))
+            .isEqualTo("HTTP error (301).")
+        assertThat(DownloadOutcomePolicy.humanReadableReason(ModelDownloadException.InsufficientStorage(10L, 20L)))
+            .isEqualTo("Not enough free storage space for this model.")
+        assertThat(DownloadOutcomePolicy.humanReadableReason(ModelDownloadException.InstallationFailure(IOException("disk"))))
+            .isEqualTo("Failed to save model file to storage.")
+        assertThat(DownloadOutcomePolicy.humanReadableReason(ModelDownloadException.MalformedInput("bad url")))
+            .isEqualTo("Invalid download configuration.")
+        assertThat(DownloadOutcomePolicy.humanReadableReason(IOException("reset")))
+            .isEqualTo("Network connection interrupted.")
+    }
 }

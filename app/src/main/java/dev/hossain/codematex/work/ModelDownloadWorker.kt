@@ -1,5 +1,6 @@
 package dev.hossain.codematex.work
 
+import android.app.Notification
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
@@ -386,7 +387,7 @@ class ModelDownloadWorker(
 
     private fun postStatusNotification(
         notificationId: Int,
-        notification: android.app.Notification,
+        notification: Notification,
     ) {
         try {
             NotificationManagerCompat.from(applicationContext).notify(resolveModelId(), notificationId, notification)

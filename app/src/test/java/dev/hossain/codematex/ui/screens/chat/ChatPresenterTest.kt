@@ -1362,7 +1362,7 @@ class ChatPresenterTest {
                     availableModels = listOf(model),
                     selectedModel = model,
                 )
-            val compactionGate = kotlinx.coroutines.CompletableDeferred<Unit>()
+            val compactionGate = CompletableDeferred<Unit>()
             val fakeOrchestrator =
                 FakeChatInferenceOrchestrator().apply {
                     messageEvents = listOf(ChatInferenceEvent.Token("Answer"), ChatInferenceEvent.Done)
@@ -1445,7 +1445,7 @@ class ChatPresenterTest {
             val fakeOrchestrator =
                 FakeChatInferenceOrchestrator().apply {
                     messageEvents = listOf(ChatInferenceEvent.Token("Valid answer"), ChatInferenceEvent.Done)
-                    onCompact = { sessionRepo.saveException = java.io.IOException("Disk full") }
+                    onCompact = { sessionRepo.saveException = IOException("Disk full") }
                     compactionOutcome =
                         CompactionOutcome.Summarized(
                             summary = "Summary",
