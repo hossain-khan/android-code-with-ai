@@ -5,12 +5,15 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 
 class FakeModelConfigStore(
     initialConfig: ModelConfig = ModelConfig(),
 ) : ModelConfigStore {
     private val defaultState = MutableStateFlow(initialConfig)
-    private val configs = mutableMapOf<String, MutableStateFlow<ModelConfig>>()
+    private val overrides = MutableStateFlow<Map<String, ModelConfig>>(emptyMap())
 
     override val configFlow: StateFlow<ModelConfig> = defaultState.asStateFlow()
     override val config: ModelConfig get() = defaultState.value
@@ -19,24 +22,24 @@ class FakeModelConfigStore(
         defaultState.value = newConfig
     }
 
-    override fun getConfigFlow(modelId: String): Flow<ModelConfig> =
-        configs.getOrPut(modelId) { MutableStateFlow(ModelConfig()) }.asStateFlow()
+    override fun getConfigFlow(
+        modelId: String,
+        defaultConfig: ModelConfig,
+    ): Flow<ModelConfig> = overrides.map { it[modelId] ?: defaultConfig }.distinctUntilChanged()
 
-    override suspend fun getConfig(modelId: String): ModelConfig = configs[modelId]?.value ?: ModelConfig()
+    override suspend fun getConfig(
+        modelId: String,
+        defaultConfig: ModelConfig,
+    ): ModelConfig = overrides.value[modelId] ?: defaultConfig
 
     override suspend fun setConfig(
         modelId: String,
         config: ModelConfig,
     ) {
-        val flow = configs.getOrPut(modelId) { MutableStateFlow(ModelConfig()) }
-        flow.value = config
+        overrides.update { it + (modelId to config) }
     }
 
     override suspend fun resetConfig(modelId: String) {
-        val flow = configs[modelId]
-        if (flow != null) {
-            flow.value = ModelConfig()
-        }
-        configs.remove(modelId)
+        overrides.update { it - modelId }
     }
 }

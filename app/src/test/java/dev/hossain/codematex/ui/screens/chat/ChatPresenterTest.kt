@@ -1384,6 +1384,7 @@ class ChatPresenterTest {
 
                 val preparingState = expectMostRecentItem() as ChatScreen.State.Active
                 assertThat(preparingState.isPreparing).isTrue()
+                assertThat(preparingState.isCompacting).isTrue()
 
                 // Attempt to send while compaction is in progress; should be ignored.
                 preparingState.eventSink(ChatScreen.Event.SendMessage("Blocked question"))
@@ -1392,6 +1393,7 @@ class ChatPresenterTest {
                 compactionGate.complete(Unit)
                 val settledState = expectMostRecentItem() as ChatScreen.State.Active
                 assertThat(settledState.isPreparing).isFalse()
+                assertThat(settledState.isCompacting).isFalse()
             }
         }
 

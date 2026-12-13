@@ -3,6 +3,7 @@ package dev.hossain.codematex.data
 import dev.hossain.codematex.data.model.AiModel
 import dev.hossain.codematex.data.model.ChatMessage
 import dev.hossain.codematex.data.model.CodingTopic
+import dev.hossain.codematex.data.model.ModelConfig
 import dev.hossain.codematex.data.model.TutorPersona
 import dev.hossain.codematex.data.repository.ChatSessionRepository
 import dev.hossain.codematex.data.repository.ModelConfigStore
@@ -258,7 +259,7 @@ class DefaultChatInferenceOrchestrator(
             model.localPath,
             persona.name,
         )
-        val modelConfig = configStore.getConfig(model.id)
+        val modelConfig = configStore.getConfig(model.id, ModelConfig.defaultFor(model.contextWindow))
         val devProfile = userPreferencesStore.getDeveloperProfile()
         llmEngine.initialize(
             modelPath = model.localPath ?: "",
@@ -406,7 +407,7 @@ class DefaultChatInferenceOrchestrator(
         val currentTopic = activeTopic ?: return CompactionOutcome.NotNeeded
         val devProfile = userPreferencesStore.getDeveloperProfile()
         val systemInstruction = topicPromptProvider.buildSystemPrompt(currentTopic, activePersona, devProfile)
-        val modelConfig = configStore.getConfig(currentModel.id)
+        val modelConfig = configStore.getConfig(currentModel.id, ModelConfig.defaultFor(currentModel.contextWindow))
 
         val outcome =
             contextCompactor.compactIfNeeded(

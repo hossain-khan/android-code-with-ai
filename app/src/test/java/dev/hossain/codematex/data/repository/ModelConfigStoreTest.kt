@@ -62,8 +62,8 @@ class ModelConfigStoreTest {
     @Test
     fun `given unconfigured model - getConfig returns default model config`() =
         runTest(testDispatcher) {
-            assertThat(store.getConfig("gemma-2b")).isEqualTo(ModelConfig())
-            assertThat(store.getConfigFlow("gemma-2b").first()).isEqualTo(ModelConfig())
+            assertThat(store.getConfig("gemma-2b", ModelConfig())).isEqualTo(ModelConfig())
+            assertThat(store.getConfigFlow("gemma-2b", ModelConfig()).first()).isEqualTo(ModelConfig())
         }
 
     @Test
@@ -73,8 +73,8 @@ class ModelConfigStoreTest {
 
             store.setConfig("gemma-2b", customConfig)
 
-            assertThat(store.getConfig("gemma-2b")).isEqualTo(customConfig)
-            assertThat(store.getConfigFlow("gemma-2b").first()).isEqualTo(customConfig)
+            assertThat(store.getConfig("gemma-2b", ModelConfig())).isEqualTo(customConfig)
+            assertThat(store.getConfigFlow("gemma-2b", ModelConfig()).first()).isEqualTo(customConfig)
         }
 
     @Test
@@ -86,9 +86,9 @@ class ModelConfigStoreTest {
             store.setConfig("gemma-2b", gemmaConfig)
             store.setConfig("qwen-3-0.6b", qwenConfig)
 
-            assertThat(store.getConfig("gemma-2b")).isEqualTo(gemmaConfig)
-            assertThat(store.getConfig("qwen-3-0.6b")).isEqualTo(qwenConfig)
-            assertThat(store.getConfig("phi-4-mini")).isEqualTo(ModelConfig())
+            assertThat(store.getConfig("gemma-2b", ModelConfig())).isEqualTo(gemmaConfig)
+            assertThat(store.getConfig("qwen-3-0.6b", ModelConfig())).isEqualTo(qwenConfig)
+            assertThat(store.getConfig("phi-4-mini", ModelConfig())).isEqualTo(ModelConfig())
         }
 
     @Test
@@ -96,12 +96,12 @@ class ModelConfigStoreTest {
         runTest(testDispatcher) {
             val customConfig = ModelConfig(temperature = 1.5f, topK = 90, topP = 0.7f, maxTokens = 1024)
             store.setConfig("gemma-2b", customConfig)
-            assertThat(store.getConfig("gemma-2b")).isEqualTo(customConfig)
+            assertThat(store.getConfig("gemma-2b", ModelConfig())).isEqualTo(customConfig)
 
             store.resetConfig("gemma-2b")
 
-            assertThat(store.getConfig("gemma-2b")).isEqualTo(ModelConfig())
-            assertThat(store.getConfigFlow("gemma-2b").first()).isEqualTo(ModelConfig())
+            assertThat(store.getConfig("gemma-2b", ModelConfig())).isEqualTo(ModelConfig())
+            assertThat(store.getConfigFlow("gemma-2b", ModelConfig()).first()).isEqualTo(ModelConfig())
         }
 
     @Test
@@ -117,6 +117,26 @@ class ModelConfigStoreTest {
                 }
             val failingStore = ModelConfigStoreImpl(failingDataStore)
 
-            assertThat(failingStore.getConfig("gemma-2b")).isEqualTo(ModelConfig())
+            assertThat(failingStore.getConfig("gemma-2b", ModelConfig())).isEqualTo(ModelConfig())
+        }
+
+    @Test
+    fun `defaultFor derives maxTokens from model contextWindow within safe bounds`() {
+        assertThat(ModelConfig.defaultFor(0).maxTokens).isEqualTo(2048)
+        assertThat(ModelConfig.defaultFor(2048).maxTokens).isEqualTo(2048)
+        assertThat(ModelConfig.defaultFor(4096).maxTokens).isEqualTo(4096)
+        assertThat(ModelConfig.defaultFor(8192).maxTokens).isEqualTo(8192)
+        assertThat(ModelConfig.defaultFor(128000).maxTokens).isEqualTo(8192)
+    }
+
+    @Test
+    fun `unconfigured model returns provided defaultConfig while saved override takes precedence`() =
+        runTest(testDispatcher) {
+            val default8k = ModelConfig.defaultFor(8192)
+            assertThat(store.getConfig("gemma-4-e2b", default8k)).isEqualTo(default8k)
+
+            val custom = ModelConfig(maxTokens = 2048)
+            store.setConfig("gemma-4-e2b", custom)
+            assertThat(store.getConfig("gemma-4-e2b", default8k)).isEqualTo(custom)
         }
 }

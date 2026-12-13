@@ -176,8 +176,8 @@ private fun ModelConfigSheetContent(
         ConfigSliderItem(
             title = "Max tokens (512-${maxTokensLimit.toInt()})",
             description =
-                "Limits response length. Higher values allow complete code files and detailed explanations; " +
-                    "lower values generate quicker, concise answers.",
+                "Sets total context window (system prompt, history, and response). " +
+                    "Higher values support longer conversations; lower values reduce memory use.",
             value = maxTokens,
             valueRange = 512f..maxTokensLimit,
             steps = 0,

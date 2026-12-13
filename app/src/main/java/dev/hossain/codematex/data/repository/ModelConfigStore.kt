@@ -41,14 +41,20 @@ interface ModelConfigStore {
     fun updateConfig(newConfig: ModelConfig)
 
     /**
-     * Observable flow of configuration for the specified [modelId].
+     * Observable flow of configuration for the specified [modelId], falling back to [defaultConfig].
      */
-    fun getConfigFlow(modelId: String): Flow<ModelConfig>
+    fun getConfigFlow(
+        modelId: String,
+        defaultConfig: ModelConfig,
+    ): Flow<ModelConfig>
 
     /**
-     * Returns the current configuration for the given [modelId], or default [ModelConfig] if not explicitly configured.
+     * Returns the current configuration for the given [modelId], or [defaultConfig] if not explicitly configured.
      */
-    suspend fun getConfig(modelId: String): ModelConfig
+    suspend fun getConfig(
+        modelId: String,
+        defaultConfig: ModelConfig,
+    ): ModelConfig
 
     /**
      * Persists the given [config] for the specified [modelId].
@@ -80,7 +86,10 @@ class ModelConfigStoreImpl(
         defaultFallbackConfig.value = newConfig
     }
 
-    override fun getConfigFlow(modelId: String): Flow<ModelConfig> =
+    override fun getConfigFlow(
+        modelId: String,
+        defaultConfig: ModelConfig,
+    ): Flow<ModelConfig> =
         dataStore.data
             .catch { exception ->
                 if (exception is IOException) {
@@ -96,14 +105,17 @@ class ModelConfigStoreImpl(
                         json.decodeFromString<ModelConfig>(rawJson)
                     } catch (e: Exception) {
                         Timber.w(e, "Failed to parse stored ModelConfig for $modelId, falling back to default")
-                        ModelConfig()
+                        defaultConfig
                     }
                 } else {
-                    ModelConfig()
+                    defaultConfig
                 }
             }.distinctUntilChanged()
 
-    override suspend fun getConfig(modelId: String): ModelConfig = getConfigFlow(modelId).first()
+    override suspend fun getConfig(
+        modelId: String,
+        defaultConfig: ModelConfig,
+    ): ModelConfig = getConfigFlow(modelId, defaultConfig).first()
 
     override suspend fun setConfig(
         modelId: String,

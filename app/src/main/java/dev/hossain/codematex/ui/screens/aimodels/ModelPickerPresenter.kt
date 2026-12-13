@@ -134,9 +134,14 @@ class ModelPickerPresenter(
                 }
 
                 is ModelPickerScreen.Event.OpenModelConfig -> {
-                    configuredModel = event.model
                     scope.launch {
-                        configuredModelConfig = modelConfigStore.getConfig(event.model.id)
+                        val loadedConfig =
+                            modelConfigStore.getConfig(
+                                event.model.id,
+                                ModelConfig.defaultFor(event.model.contextWindow),
+                            )
+                        configuredModelConfig = loadedConfig
+                        configuredModel = event.model
                     }
                 }
 

@@ -120,6 +120,7 @@ class ChatPresenter(
         var isGenerating by rememberRetained { mutableStateOf(false) }
         var isPreparing by rememberRetained { mutableStateOf(false) }
         var isRestoringHistory by rememberRetained { mutableStateOf(false) }
+        var isCompacting by rememberRetained { mutableStateOf(false) }
         var persona by rememberRetained { mutableStateOf(TutorPersona.SENIOR_ENGINEER) }
         var modelConfig by rememberRetained { mutableStateOf(configStore.config) }
         var errorMessage by rememberRetained { mutableStateOf<String?>(null) }
@@ -177,12 +178,14 @@ class ChatPresenter(
             }
         }
 
-        LaunchedEffect(activeModel?.id) {
-            val modelId = activeModel?.id
-            if (modelId != null) {
-                configStore.getConfigFlow(modelId).collect { currentConfig ->
-                    modelConfig = currentConfig
-                }
+        LaunchedEffect(activeModel?.id, activeModel?.contextWindow) {
+            val model = activeModel
+            if (model != null) {
+                configStore
+                    .getConfigFlow(model.id, ModelConfig.defaultFor(model.contextWindow))
+                    .collect { currentConfig ->
+                        modelConfig = currentConfig
+                    }
             } else {
                 configStore.configFlow.collect { currentConfig ->
                     modelConfig = currentConfig
@@ -437,6 +440,7 @@ class ChatPresenter(
                                         chatInferenceOrchestrator.stop()
                                     }
                                     isPreparing = false
+                                    isCompacting = false
                                     refreshContextUsage()
                                     val lastAgent = messages.lastOrNull() as? ChatMessage.Agent
                                     if (lastAgent != null && lastAgent.isStreaming) {
@@ -451,6 +455,7 @@ class ChatPresenter(
                                     )
                                     isGenerating = false
                                     isPreparing = false
+                                    isCompacting = false
                                     chatInferenceOrchestrator.stop()
                                     refreshContextUsage()
                                     throughputInfo = "Error: ${e.message}"
@@ -460,6 +465,7 @@ class ChatPresenter(
 
                                 if (turnCompletedNormally) {
                                     isPreparing = true
+                                    isCompacting = true
                                     try {
                                         when (val outcome = chatInferenceOrchestrator.compactIfNeeded(messages)) {
                                             is CompactionOutcome.Summarized -> {
@@ -526,6 +532,7 @@ class ChatPresenter(
                                         Timber.e(e, "ChatPresenter: Post-turn compaction failed")
                                     } finally {
                                         isPreparing = false
+                                        isCompacting = false
                                     }
                                     // Defer any pending config-change reinit until after compaction completes.
                                     requestReinitIfConfigChanged()
@@ -725,6 +732,7 @@ class ChatPresenter(
                     isGenerating = isGenerating,
                     isPreparing = isPreparing,
                     isRestoringHistory = isRestoringHistory,
+                    isCompacting = isCompacting,
                     modelName = model.displayName,
                     persona = persona,
                     activeBackend = chatInferenceOrchestrator.getActiveBackend()?.name,

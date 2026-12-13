@@ -328,7 +328,7 @@ class ModelPickerPresenterTest {
                 val savedState = expectMostRecentItem() as ModelPickerScreen.State.Success
                 assertThat(savedState.configuredModel).isNull()
                 assertThat(savedState.configuredModelConfig).isNull()
-                assertThat(fakeConfigStore.getConfig(downloadedModel.id)).isEqualTo(newConfig)
+                assertThat(fakeConfigStore.getConfig(downloadedModel.id, ModelConfig())).isEqualTo(newConfig)
             }
         }
 
@@ -351,7 +351,25 @@ class ModelPickerPresenterTest {
                 val resetState = expectMostRecentItem() as ModelPickerScreen.State.Success
                 assertThat(resetState.configuredModel).isNull()
                 assertThat(resetState.configuredModelConfig).isNull()
-                assertThat(fakeConfigStore.getConfig(downloadedModel.id)).isEqualTo(ModelConfig())
+                assertThat(fakeConfigStore.getConfig(downloadedModel.id, ModelConfig())).isEqualTo(ModelConfig())
+            }
+        }
+
+    @Test
+    fun `given open model config for unconfigured 8K model - loads model-aware 8192 default before showing sheet`() =
+        runTest {
+            val model8k = downloadedModel.copy(contextWindow = 8192)
+            val fakeRepo = FakeModelRepository(availableModels = listOf(model8k))
+            val fakeConfigStore = FakeModelConfigStore()
+            val presenter = createPresenter(modelRepository = fakeRepo, modelConfigStore = fakeConfigStore)
+
+            presenter.test {
+                val state = expectMostRecentItem() as ModelPickerScreen.State.Success
+                state.eventSink(ModelPickerScreen.Event.OpenModelConfig(model8k))
+
+                val updatedState = expectMostRecentItem() as ModelPickerScreen.State.Success
+                assertThat(updatedState.configuredModel).isEqualTo(model8k)
+                assertThat(updatedState.configuredModelConfig).isEqualTo(ModelConfig(maxTokens = 8192))
             }
         }
 
