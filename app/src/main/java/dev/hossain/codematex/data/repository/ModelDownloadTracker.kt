@@ -1,5 +1,7 @@
 package dev.hossain.codematex.data.repository
 
+import android.content.Context
+import androidx.core.app.NotificationManagerCompat
 import androidx.work.Constraints
 import androidx.work.Data
 import androidx.work.ExistingWorkPolicy
@@ -8,6 +10,7 @@ import androidx.work.OneTimeWorkRequest
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
+import dev.hossain.codematex.di.ApplicationContext
 import dev.hossain.codematex.work.ModelDownloadWorker
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
@@ -61,6 +64,7 @@ interface ModelDownloadTracker {
 @SingleIn(AppScope::class)
 @ContributesBinding(AppScope::class)
 class ModelDownloadTrackerImpl(
+    @ApplicationContext private val context: Context,
     private val workManager: WorkManager,
     private val downloadPreferences: ModelDownloadPreferences,
 ) : ModelDownloadTracker {
@@ -88,6 +92,11 @@ class ModelDownloadTrackerImpl(
 
     override fun cancelDownload(modelId: String) {
         workManager.cancelUniqueWork(modelId)
+        try {
+            NotificationManagerCompat.from(context).cancel(modelId, ModelDownloadWorker.NOTIFICATION_ID_DOWNLOAD_STATUS)
+        } catch (e: Exception) {
+            Timber.w(e, "ModelDownloadTracker: Failed to clear status notification for %s", modelId)
+        }
     }
 
     companion object {

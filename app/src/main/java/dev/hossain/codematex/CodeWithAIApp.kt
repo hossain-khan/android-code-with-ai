@@ -63,10 +63,10 @@ class CodeWithAIApp :
             val completeChannel =
                 NotificationChannel(
                     ModelDownloadWorker.CHANNEL_ID_DOWNLOAD_COMPLETE,
-                    "Model Download Completed",
+                    "Model Download Status",
                     NotificationManager.IMPORTANCE_DEFAULT,
                 ).apply {
-                    description = "Notifications when an on-device AI model download has finished"
+                    description = "Notifications for completed, paused, and failed AI model downloads"
                     setShowBadge(true)
                 }
 

@@ -432,4 +432,49 @@ class ModelRepositoryImplTest {
             assertThat(failedModel.downloadStatus).isEqualTo(DownloadStatus.FAILED)
             assertThat(failedModel.downloadErrorMessage).isEqualTo("SHA-256 checksum mismatch: expected abc, calculated xyz")
         }
+
+    @Test
+    fun `enqueued work with runAttemptCount greater than zero maps to PAUSED`() =
+        runTest {
+            val (repository, deps) = createRepository()
+            val modelId = "litert-community/gemma-4-E2B-it-litert-lm"
+            deps.downloadTracker.emitPaused(modelId, progress = 35, runAttemptCount = 1)
+
+            val models = repository.getAvailableModels().first()
+            val pausedModel = models.first { it.id == modelId }
+
+            assertThat(pausedModel.downloadStatus).isEqualTo(DownloadStatus.PAUSED)
+            assertThat(pausedModel.downloadProgress).isEqualTo(35)
+        }
+
+    @Test
+    fun `failed work with cancelled outcome maps to NOT_DOWNLOADED`() =
+        runTest {
+            val (repository, deps) = createRepository()
+            val modelId = "litert-community/gemma-4-E2B-it-litert-lm"
+            deps.downloadTracker.emitCancelledOutcome(modelId)
+
+            val models = repository.getAvailableModels().first()
+            val cancelledModel = models.first { it.id == modelId }
+
+            assertThat(cancelledModel.downloadStatus).isEqualTo(DownloadStatus.NOT_DOWNLOADED)
+            assertThat(cancelledModel.downloadErrorMessage).isNull()
+        }
+
+    @Test
+    fun `sizeBytes falls back to KEY_TOTAL_BYTES when allowlist sizeInBytes is zero`() =
+        runTest {
+            val zeroSizeAllowlist =
+                FakeModelAllowlistDataSource.defaultAllowlist().map { entry ->
+                    entry.copy(sizeInBytes = 0L)
+                }
+            val (repository, deps) = createRepository(allowlist = zeroSizeAllowlist)
+            val modelId = zeroSizeAllowlist.first().modelId
+            deps.downloadTracker.emitProgress(modelId, progress = 25, totalBytes = 1_500_000_000L)
+
+            val models = repository.getAvailableModels().first()
+            val model = models.first { it.id == modelId }
+
+            assertThat(model.sizeBytes).isEqualTo(1_500_000_000L)
+        }
 }

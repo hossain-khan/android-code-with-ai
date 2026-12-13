@@ -46,6 +46,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -277,9 +278,32 @@ private fun ModelPickerLayout(
             null
         }
 
-    val triggerDownload: (AiModel) -> Unit = { model ->
-        state.eventSink(ModelPickerScreen.Event.Download(model))
-    }
+    val currentEventSink by rememberUpdatedState(state.eventSink)
+    val currentPermissionState by rememberUpdatedState(notificationPermissionState)
+    val handleDownloadRequest: (AiModel) -> Unit =
+        remember(prefs) {
+            { model ->
+                val hasPrompted = prefs.getBoolean("has_prompted_notifications", false)
+                val permState = currentPermissionState
+                val needsRationale =
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                        permState?.status?.isGranted == false &&
+                        !hasPrompted
+
+                if (needsRationale) {
+                    Timber.d("ModelPicker: Showing in-context notification permission rationale for ${model.displayName}")
+                    onPendingDownloadModelIdChange(model.id)
+                    onShowPermissionRationaleChange(true)
+                } else {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                        permState?.status?.isGranted == false
+                    ) {
+                        permState.launchPermissionRequest()
+                    }
+                    currentEventSink(ModelPickerScreen.Event.Download(model))
+                }
+            }
+        }
 
     if (showPermissionRationale && pendingDownloadModel != null) {
         val modelToDownload = pendingDownloadModel
@@ -291,14 +315,14 @@ private fun ModelPickerLayout(
                 onPendingDownloadModelIdChange(null)
                 prefs.edit { putBoolean("has_prompted_notifications", true) }
                 notificationPermissionState?.launchPermissionRequest()
-                triggerDownload(modelToDownload)
+                currentEventSink(ModelPickerScreen.Event.Download(modelToDownload))
             },
             onDismiss = {
                 Timber.d("ModelPicker: User opted out of notifications for ${modelToDownload.displayName}")
                 onShowPermissionRationaleChange(false)
                 onPendingDownloadModelIdChange(null)
                 prefs.edit { putBoolean("has_prompted_notifications", true) }
-                triggerDownload(modelToDownload)
+                currentEventSink(ModelPickerScreen.Event.Download(modelToDownload))
             },
         )
     }
@@ -392,51 +416,52 @@ private fun ModelPickerLayout(
                     }
                 }
             } else {
-                items(state.models) { model ->
+                items(
+                    items = state.models,
+                    key = { it.id },
+                    contentType = { "model_card" },
+                ) { model ->
                     val compatibility =
                         state.modelCompatibility[model.id]
                             ?: ModelCompatibility.Incompatible("Unknown compatibility")
                     val isCompatible = compatibility is ModelCompatibility.Compatible
+                    val onDownloadClick =
+                        remember(model, isCompatible) {
+                            {
+                                if (isCompatible) {
+                                    handleDownloadRequest(model)
+                                }
+                            }
+                        }
+                    val onCancelClick =
+                        remember(model) {
+                            { currentEventSink(ModelPickerScreen.Event.CancelDownload(model)) }
+                        }
+                    val onSelectClick =
+                        remember(model, isCompatible) {
+                            {
+                                if (isCompatible) {
+                                    currentEventSink(ModelPickerScreen.Event.Select(model))
+                                }
+                            }
+                        }
+                    val onDeleteClick =
+                        remember(model) {
+                            { currentEventSink(ModelPickerScreen.Event.Delete(model)) }
+                        }
+                    val onConfigureClick =
+                        remember(model) {
+                            { currentEventSink(ModelPickerScreen.Event.OpenModelConfig(model)) }
+                        }
                     ModelCard(
                         model = model,
                         compatibility = compatibility,
                         transitionScope = transitionScope,
-                        onDownload = {
-                            if (isCompatible) {
-                                val hasPrompted = prefs.getBoolean("has_prompted_notifications", false)
-                                val needsRationale =
-                                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                                        notificationPermissionState?.status?.isGranted == false &&
-                                        !hasPrompted
-
-                                if (needsRationale) {
-                                    Timber.d("ModelPicker: Showing in-context notification permission rationale for ${model.displayName}")
-                                    onPendingDownloadModelIdChange(model.id)
-                                    onShowPermissionRationaleChange(true)
-                                } else {
-                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                                        notificationPermissionState?.status?.isGranted == false
-                                    ) {
-                                        notificationPermissionState.launchPermissionRequest()
-                                    }
-                                    triggerDownload(model)
-                                }
-                            }
-                        },
-                        onCancel = {
-                            state.eventSink(ModelPickerScreen.Event.CancelDownload(model))
-                        },
-                        onSelect = {
-                            if (isCompatible) {
-                                state.eventSink(ModelPickerScreen.Event.Select(model))
-                            }
-                        },
-                        onDelete = {
-                            state.eventSink(ModelPickerScreen.Event.Delete(model))
-                        },
-                        onConfigure = {
-                            state.eventSink(ModelPickerScreen.Event.OpenModelConfig(model))
-                        },
+                        onDownload = onDownloadClick,
+                        onCancel = onCancelClick,
+                        onSelect = onSelectClick,
+                        onDelete = onDeleteClick,
+                        onConfigure = onConfigureClick,
                     )
                 }
             }

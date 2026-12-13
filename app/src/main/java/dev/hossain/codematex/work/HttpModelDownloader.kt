@@ -39,6 +39,11 @@ class HttpModelDownloader(
      */
     internal var fileMover: (File, File) -> Unit = { tmpFile, destination -> installFile(tmpFile, destination) }
 
+    /**
+     * Test seam for throttling progress updates without wall-clock sleeps.
+     */
+    internal var clockMs: () -> Long = System::currentTimeMillis
+
     override suspend fun download(
         urls: List<String>,
         outputPath: String,
@@ -109,13 +114,10 @@ class HttpModelDownloader(
                     val initialBytes = if (isResuming) outputTmpFile.length() else 0L
 
                     val contentLength = body.contentLength()
-                    val totalBytes =
-                        if (contentLength > 0) {
-                            contentLength + initialBytes
-                        } else {
-                            Timber.w("HttpModelDownloader: Unknown content length")
-                            0L
-                        }
+                    val totalBytes = parseTotalBytes(resp.header("Content-Range"), contentLength, initialBytes)
+                    if (totalBytes <= 0L) {
+                        Timber.w("HttpModelDownloader: Unknown content length")
+                    }
 
                     val targetDir = (File(outputPath).parentFile ?: outputTmpFile.parentFile ?: File(".")).apply { mkdirs() }
                     val availableSpace = spaceChecker(targetDir)
@@ -147,6 +149,7 @@ class HttpModelDownloader(
                             var downloadedBytes = initialBytes
                             var lastReportedProgress = -1
                             var lastReportedBytes = initialBytes
+                            var lastReportTimeMs = 0L
                             val reportInterval = 100_000_000L // 100MB
 
                             while (input.read(buffer).also { bytesRead = it } != -1) {
@@ -159,12 +162,19 @@ class HttpModelDownloader(
                                 downloadedBytes += bytesRead
 
                                 val progress = if (totalBytes > 0) (downloadedBytes * 100 / totalBytes).toInt() else -1
+                                val nowMs = clockMs()
+                                val throttleElapsed = lastReportTimeMs == 0L || (nowMs - lastReportTimeMs) >= PROGRESS_THROTTLE_MS
 
-                                if ((progress != -1 && progress != lastReportedProgress) ||
-                                    (progress == -1 && downloadedBytes - lastReportedBytes >= reportInterval)
-                                ) {
+                                val shouldReport =
+                                    progress == 100 ||
+                                        (progress > 0 && lastReportedProgress <= 0) ||
+                                        (progress != -1 && progress != lastReportedProgress && throttleElapsed) ||
+                                        (progress == -1 && downloadedBytes - lastReportedBytes >= reportInterval && throttleElapsed)
+
+                                if (shouldReport) {
                                     lastReportedProgress = progress
                                     lastReportedBytes = downloadedBytes
+                                    lastReportTimeMs = nowMs
                                     onProgress(progress, downloadedBytes, totalBytes)
                                     Timber.i(
                                         "HttpModelDownloader: Progress=$progress% (${downloadedBytes / 1_000_000}MB / ${totalBytes / 1_000_000}MB)",
@@ -286,5 +296,34 @@ class HttpModelDownloader(
             }
         }
         return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    companion object {
+        const val PROGRESS_THROTTLE_MS = 500L
+
+        /**
+         * Resolves total file size from `Content-Range` (e.g. `bytes 100-199/500`), falling back to
+         * `Content-Length + initialBytes`. Returns `0L` if neither header provides a positive size.
+         */
+        internal fun parseTotalBytes(
+            contentRangeHeader: String?,
+            contentLength: Long,
+            initialBytes: Long,
+        ): Long {
+            val rangeTotal =
+                contentRangeHeader
+                    ?.substringAfter("/", missingDelimiterValue = "")
+                    ?.trim()
+                    ?.toLongOrNull()
+                    ?.takeIf { it > 0L }
+            if (rangeTotal != null) {
+                return rangeTotal
+            }
+            return if (contentLength > 0L) {
+                contentLength + initialBytes
+            } else {
+                0L
+            }
+        }
     }
 }
