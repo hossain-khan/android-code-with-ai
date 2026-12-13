@@ -10,8 +10,9 @@ import kotlin.math.roundToInt
  *
  * @property usedTokens Tokens currently held in context. Comes from the native conversation when
  *   available, otherwise from [dev.hossain.codematex.util.TokenEstimator].
- * @property maxTokens Context capacity the engine was created with (`maxNumTokens`), not the
- *   model's catalog capability.
+ * @property maxTokens Context capacity the engine was created with (`maxNumTokens`). Callers fall
+ *   back to the model's catalog `contextWindow` only when no engine is loaded, so the value can
+ *   describe the catalog capability in that case.
  * @property isEstimated `true` when [usedTokens] is a character-based estimate rather than the
  *   native token count.
  */

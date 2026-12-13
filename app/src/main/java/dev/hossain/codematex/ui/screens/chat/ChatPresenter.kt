@@ -136,8 +136,9 @@ class ChatPresenter(
         var inferenceJob by rememberRetained { mutableStateOf<Job?>(null) }
         var contextWindowUsage by rememberRetained { mutableStateOf<ContextWindowUsage?>(null) }
 
-        // Reads the native token count and engine limit. Cheap, non-suspending, and safe to call
-        // from event handlers so the context bar never falls back to an estimate unnecessarily.
+        // Reads the engine's cached native token count and limit. The call cannot suspend, but it
+        // may perform a short JNI read when the engine lock is free, so it only runs at turn
+        // boundaries and never while a generation is streaming.
         val refreshContextUsage = {
             contextWindowUsage = chatInferenceOrchestrator.getContextWindowUsage()
         }
@@ -285,6 +286,7 @@ class ChatPresenter(
                 inferenceJob = null
                 chatInferenceOrchestrator.stop()
                 isGenerating = false
+                refreshContextUsage()
                 val lastAgent = messages.lastOrNull() as? ChatMessage.Agent
                 if (lastAgent != null && lastAgent.isStreaming) {
                     messages = messages.dropLast(1) + lastAgent.copy(isStreaming = false)
@@ -390,6 +392,12 @@ class ChatPresenter(
                                                 }
                                             }
 
+                                            is ChatInferenceEvent.ContextUsageUpdated -> {
+                                                // Post-turn snapshot emitted after the engine lock is
+                                                // released, so this is never a mid-stream read.
+                                                contextWindowUsage = inferenceEvent.usage
+                                            }
+
                                             is ChatInferenceEvent.BackendFailed -> {
                                                 Timber.w(
                                                     "ChatPresenter: Backend ${inferenceEvent.backend} failed, clearing partial output for fallback",
@@ -412,6 +420,7 @@ class ChatPresenter(
                                         isGenerating = false
                                         chatInferenceOrchestrator.stop()
                                     }
+                                    refreshContextUsage()
                                     val lastAgent = messages.lastOrNull() as? ChatMessage.Agent
                                     if (lastAgent != null && lastAgent.isStreaming) {
                                         messages = messages.dropLast(1) + lastAgent.copy(isStreaming = false)
@@ -424,6 +433,7 @@ class ChatPresenter(
                                     )
                                     isGenerating = false
                                     chatInferenceOrchestrator.stop()
+                                    refreshContextUsage()
                                     throughputInfo = "Error: ${e.message}"
                                     messages = messages.dropLast(1) + ChatMessage.Error(e.message ?: "Inference failed")
                                     initTrigger++

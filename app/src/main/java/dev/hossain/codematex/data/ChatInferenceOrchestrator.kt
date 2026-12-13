@@ -59,6 +59,14 @@ sealed interface ChatInferenceEvent {
     data class BackendFailed(
         val backend: LlmEngine.Backend,
     ) : ChatInferenceEvent
+
+    /**
+     * Emitted after a turn completes, once the engine released its inference lock, with the
+     * refreshed native context usage. Avoids a JNI read on the UI thread and stale counts.
+     */
+    data class ContextUsageUpdated(
+        val usage: ContextWindowUsage?,
+    ) : ChatInferenceEvent
 }
 
 /**
@@ -400,9 +408,12 @@ class DefaultChatInferenceOrchestrator(
                     }
                     if (done) {
                         trySend(ChatInferenceEvent.Done)
-                        close()
                     }
                 }
+                // `runInference` has returned, so the engine mutex is free and the native token
+                // count reflects this turn. Send it before closing the flow.
+                trySend(ChatInferenceEvent.ContextUsageUpdated(getContextWindowUsage()))
+                close()
             }
 
             val failedBackends = mutableSetOf<LlmEngine.Backend>()
