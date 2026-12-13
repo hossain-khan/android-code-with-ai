@@ -57,6 +57,8 @@ class SettingsPresenter(
             .collectAsState(initial = CodeTheme.TOMORROW)
         val hapticFeedbackEnabled by userPreferencesStore.hapticFeedbackEnabledFlow
             .collectAsState(initial = true)
+        val autoSummarizeEnabled by userPreferencesStore.autoSummarizeEnabledFlow
+            .collectAsState(initial = true)
         val ramEvictionMinutes by userPreferencesStore.ramEvictionMinutesFlow
             .collectAsState(initial = 3)
 
@@ -117,6 +119,16 @@ class SettingsPresenter(
                             userPreferencesStore.setHapticFeedbackEnabled(event.enabled)
                         } catch (e: Exception) {
                             Timber.e(e, "SettingsPresenter: Failed to update haptics")
+                        }
+                    }
+                }
+
+                is SettingsScreen.Event.AutoSummarizeToggled -> {
+                    coroutineScope.launch {
+                        try {
+                            userPreferencesStore.setAutoSummarizeEnabled(event.enabled)
+                        } catch (e: Exception) {
+                            Timber.e(e, "SettingsPresenter: Failed to update auto-summarize")
                         }
                     }
                 }
@@ -189,6 +201,7 @@ class SettingsPresenter(
             showLineNumbers = showLineNumbers,
             codeTheme = codeTheme,
             hapticFeedbackEnabled = hapticFeedbackEnabled,
+            autoSummarizeEnabled = autoSummarizeEnabled,
             ramEvictionMinutes = ramEvictionMinutes,
             storageUsedBytes = storageUsedBytes,
             downloadedModelCount = downloadedModels.size,

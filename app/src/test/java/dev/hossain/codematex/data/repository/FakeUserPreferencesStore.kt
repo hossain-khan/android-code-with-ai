@@ -22,6 +22,7 @@ class FakeUserPreferencesStore(
     initialWifiOnlyDownload: Boolean = true,
     initialShowLineNumbers: Boolean = false,
     initialHapticFeedback: Boolean = true,
+    initialAutoSummarize: Boolean = true,
     initialRamEvictionMinutes: Int = 3,
     initialCodeTheme: CodeTheme = CodeTheme.TOMORROW,
     initialShowLanguageLabel: Boolean = true,
@@ -47,6 +48,9 @@ class FakeUserPreferencesStore(
 
     override val hapticFeedbackEnabledFlow: Flow<Boolean>
         field = MutableStateFlow(initialHapticFeedback)
+
+    override val autoSummarizeEnabledFlow: Flow<Boolean>
+        field = MutableStateFlow(initialAutoSummarize)
 
     override val ramEvictionMinutesFlow: Flow<Int>
         field = MutableStateFlow(initialRamEvictionMinutes)
@@ -142,6 +146,15 @@ class FakeUserPreferencesStore(
             throw IOException("Fake disk write failure")
         }
         hapticFeedbackEnabledFlow.value = enabled
+    }
+
+    override suspend fun isAutoSummarizeEnabled(): Boolean = autoSummarizeEnabledFlow.value
+
+    override suspend fun setAutoSummarizeEnabled(enabled: Boolean) {
+        if (shouldThrowOnWrite) {
+            throw IOException("Fake disk write failure")
+        }
+        autoSummarizeEnabledFlow.value = enabled
     }
 
     override suspend fun getRamEvictionMinutes(): Int = ramEvictionMinutesFlow.value

@@ -11,4 +11,6 @@ data class ChatSession(
     val messageCount: Int,
     val lastActiveAt: Long,
     val modelUsed: String,
+    val compactedSummary: String? = null,
+    val compactedAfterMessageId: String? = null,
 )

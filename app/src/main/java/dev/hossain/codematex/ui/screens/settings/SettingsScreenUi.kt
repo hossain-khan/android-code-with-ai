@@ -30,6 +30,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.FormatListNumbered
@@ -217,6 +218,17 @@ private fun SettingsContent(
                             title = "Developer Profile & Context",
                             subtitle = state.developerProfile.getDisplaySummary(),
                             onClick = { state.eventSink(SettingsScreen.Event.DeveloperProfileClicked) },
+                        )
+                        HorizontalDivider(
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.2f),
+                        )
+                        SettingsSwitchRow(
+                            icon = Icons.Default.AutoAwesome,
+                            title = "Auto-summarize long chats",
+                            subtitle = "Automatically summarize older turns near the context limit so sessions can continue",
+                            checked = state.autoSummarizeEnabled,
+                            onCheckedChange = { state.eventSink(SettingsScreen.Event.AutoSummarizeToggled(it)) },
                         )
                     }
                 }

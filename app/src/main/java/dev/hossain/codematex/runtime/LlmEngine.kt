@@ -59,7 +59,10 @@ interface LlmEngine {
      *
      * @return how many messages were restored and how many older messages were dropped.
      */
-    suspend fun restoreHistory(messages: List<ChatMessage>): HistoryRestoreResult
+    suspend fun restoreHistory(
+        messages: List<ChatMessage>,
+        priorSummary: String? = null,
+    ): HistoryRestoreResult
 
     /**
      * Returns the currently active execution [Backend] (CPU, GPU, or NPU), or `null` if uninitialized.

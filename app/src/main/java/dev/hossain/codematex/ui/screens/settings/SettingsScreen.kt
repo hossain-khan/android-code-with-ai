@@ -27,6 +27,7 @@ data object SettingsScreen : ParcelableScreen {
             val showLineNumbers: Boolean = false,
             val codeTheme: CodeTheme = CodeTheme.TOMORROW,
             val hapticFeedbackEnabled: Boolean = true,
+            val autoSummarizeEnabled: Boolean = true,
             val ramEvictionMinutes: Int = 3,
             val storageUsedBytes: Long = 0L,
             val downloadedModelCount: Int = 0,
@@ -64,6 +65,10 @@ data object SettingsScreen : ParcelableScreen {
         ) : Event
 
         data class HapticsToggled(
+            val enabled: Boolean,
+        ) : Event
+
+        data class AutoSummarizeToggled(
             val enabled: Boolean,
         ) : Event
 

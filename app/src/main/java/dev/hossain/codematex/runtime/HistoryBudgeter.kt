@@ -35,6 +35,7 @@ object HistoryBudgeter {
 
     const val RESTORE_HEADER =
         "Here is the prior conversation context. Do not respond to this message, just acknowledge it internally:\n\n"
+    const val SUMMARY_HEADER = "Summary of earlier conversation:\n"
     const val RESTORE_FOOTER = "--- End of prior conversation ---"
 
     /** Format template for the "(N earlier messages omitted)" prompt line. */
@@ -58,6 +59,7 @@ object HistoryBudgeter {
         messages: List<ChatMessage>,
         maxTokens: Int,
         budgetRatio: Float = DEFAULT_BUDGET_RATIO,
+        priorSummary: String? = null,
     ): HistoryRestorePlan {
         val conversation = messages.filter { it is ChatMessage.User || it is ChatMessage.Agent }
         if (conversation.isEmpty()) return HistoryRestorePlan(emptyList(), 0)
@@ -75,7 +77,7 @@ object HistoryBudgeter {
         // Reserve the omitted line against the full history size. That is an upper bound, so the
         // budget stays conservative even when fewer messages are eventually dropped.
         val overheadTokens =
-            estimateRestoreOverhead(systemPrompt = systemPrompt) +
+            estimateRestoreOverhead(systemPrompt = systemPrompt, priorSummary = priorSummary) +
                 TokenEstimator.estimateTokens(OMITTED_LINE_TEMPLATE.format(conversation.size))
 
         val totalTokens = overheadTokens + pairedMessages.sumOf { estimateMessageTokens(it) }
@@ -197,10 +199,33 @@ object HistoryBudgeter {
             else -> this
         }
 
-    private fun estimateRestoreOverhead(systemPrompt: String?): Int =
-        TokenEstimator.estimateTokens(RESTORE_HEADER) +
+    /**
+     * Returns only the messages that appear after [afterMessageId], or all [messages] if
+     * [afterMessageId] is `null` or not present.
+     */
+    fun messagesAfter(
+        messages: List<ChatMessage>,
+        afterMessageId: String?,
+    ): List<ChatMessage> {
+        if (afterMessageId.isNullOrBlank()) return messages
+        val index = messages.indexOfLast { it.id == afterMessageId }
+        return if (index >= 0) messages.drop(index + 1) else messages
+    }
+
+    private fun estimateRestoreOverhead(
+        systemPrompt: String?,
+        priorSummary: String? = null,
+    ): Int {
+        val summaryTokens =
+            priorSummary
+                ?.takeIf { it.isNotBlank() }
+                ?.let { TokenEstimator.estimateTokens(SUMMARY_HEADER) + TokenEstimator.estimateTokens("$it\n\n") }
+                ?: 0
+        return TokenEstimator.estimateTokens(RESTORE_HEADER) +
             TokenEstimator.estimateTokens(RESTORE_FOOTER) +
-            TokenEstimator.estimateTokens(systemPrompt ?: "")
+            TokenEstimator.estimateTokens(systemPrompt ?: "") +
+            summaryTokens
+    }
 
     private fun estimateMessageTokens(message: ChatMessage): Int =
         rolePrefixTokens(message) + TokenEstimator.estimateTokens(contentOf(message))

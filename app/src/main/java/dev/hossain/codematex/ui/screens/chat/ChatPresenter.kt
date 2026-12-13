@@ -29,6 +29,8 @@ import dev.hossain.codematex.data.repository.ChatSessionRepository
 import dev.hossain.codematex.data.repository.ModelConfigStore
 import dev.hossain.codematex.data.repository.ModelRepository
 import dev.hossain.codematex.data.repository.UserPreferencesStore
+import dev.hossain.codematex.domain.compaction.CompactionOutcome
+import dev.hossain.codematex.domain.compaction.SummarizationContextCompactor
 import dev.hossain.codematex.system.ContextUsageStats
 import dev.hossain.codematex.ui.screens.aimodels.ModelPickerScreen
 import dev.hossain.codematex.ui.screens.lessons.ChapterScreen
@@ -326,6 +328,7 @@ class ChatPresenter(
                                 val modelName = currentModel?.name ?: "Unknown"
 
                                 val throughputTracker = ThroughputTracker()
+                                var turnCompletedNormally = false
                                 try {
                                     chatInferenceOrchestrator.sendMessage(input, priorMessages).collect { inferenceEvent ->
                                         when (inferenceEvent) {
@@ -352,6 +355,7 @@ class ChatPresenter(
                                             }
 
                                             ChatInferenceEvent.Done -> {
+                                                turnCompletedNormally = true
                                                 val lastAgent = messages.lastOrNull() as? ChatMessage.Agent
                                                 if (lastAgent != null) {
                                                     messages =
@@ -374,12 +378,15 @@ class ChatPresenter(
                                                     // so persistence failures do not discard or overwrite the generated response.
                                                     Timber.d("ChatPresenter: Saving session message history...")
                                                     try {
+                                                        val (summary, afterId) = chatInferenceOrchestrator.getCompactionMetadata()
                                                         currentSessionId =
                                                             sessionRepository.saveSession(
                                                                 topic = screen.topic,
                                                                 messages = messages,
                                                                 sessionId = currentSessionId,
                                                                 modelUsed = modelName,
+                                                                compactedSummary = summary,
+                                                                compactedAfterMessageId = afterId,
                                                             )
                                                         Timber.d(
                                                             "ChatPresenter: Message history saved for session '%s' (%d messages)",
@@ -420,6 +427,45 @@ class ChatPresenter(
                                                 }
                                                 throughputInfo = "Falling back from ${inferenceEvent.backend}..."
                                             }
+                                        }
+                                    }
+
+                                    if (turnCompletedNormally) {
+                                        isPreparing = true
+                                        try {
+                                            when (chatInferenceOrchestrator.compactIfNeeded(messages)) {
+                                                is CompactionOutcome.Summarized -> {
+                                                    val dividerText = SummarizationContextCompactor.COMPACTION_DIVIDER_TEXT
+                                                    if ((messages.lastOrNull() as? ChatMessage.System)?.info != dividerText) {
+                                                        messages = messages + ChatMessage.System(dividerText)
+                                                    }
+                                                    refreshContextUsage()
+                                                    if (screen.saveToHistory) {
+                                                        val (summary, afterId) = chatInferenceOrchestrator.getCompactionMetadata()
+                                                        currentSessionId =
+                                                            sessionRepository.saveSession(
+                                                                topic = screen.topic,
+                                                                messages = messages,
+                                                                sessionId = currentSessionId,
+                                                                modelUsed = modelName,
+                                                                compactedSummary = summary,
+                                                                compactedAfterMessageId = afterId,
+                                                            )
+                                                    }
+                                                }
+
+                                                is CompactionOutcome.Truncated -> {
+                                                    refreshContextUsage()
+                                                }
+
+                                                CompactionOutcome.NotNeeded,
+                                                is CompactionOutcome.Failed,
+                                                -> {
+                                                    // No UI update required
+                                                }
+                                            }
+                                        } finally {
+                                            isPreparing = false
                                         }
                                     }
                                 } catch (e: CancellationException) {
@@ -520,12 +566,15 @@ class ChatPresenter(
                     if (saveErrorMessage != null && !isGenerating && !isPreparing) {
                         scope.launch {
                             try {
+                                val (summary, afterId) = chatInferenceOrchestrator.getCompactionMetadata()
                                 currentSessionId =
                                     sessionRepository.saveSession(
                                         topic = screen.topic,
                                         messages = messages,
                                         sessionId = currentSessionId,
                                         modelUsed = activeModel?.name ?: "Unknown",
+                                        compactedSummary = summary,
+                                        compactedAfterMessageId = afterId,
                                     )
                                 saveErrorMessage = null
                             } catch (e: CancellationException) {

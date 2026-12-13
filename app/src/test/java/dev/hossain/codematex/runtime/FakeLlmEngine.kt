@@ -93,7 +93,13 @@ class FakeLlmEngine : LlmEngine {
     var restoredMessages = mutableListOf<List<ChatMessage>>()
         private set
 
-    override suspend fun restoreHistory(messages: List<ChatMessage>): HistoryRestoreResult {
+    var restoredSummaries = mutableListOf<String?>()
+        private set
+
+    override suspend fun restoreHistory(
+        messages: List<ChatMessage>,
+        priorSummary: String?,
+    ): HistoryRestoreResult {
         restoreHistoryCalls++
         val restored =
             if (messages.size > restoreMessageLimit) {
@@ -102,6 +108,7 @@ class FakeLlmEngine : LlmEngine {
                 messages
             }
         restoredMessages.add(restored)
+        restoredSummaries.add(priorSummary)
         needsHistoryRestorationValue = false
         return HistoryRestoreResult(
             restoredMessageCount = restored.size,

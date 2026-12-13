@@ -442,7 +442,10 @@ class LlmEngineImpl(
         return loadedEngine.createConversation(conversationConfig)
     }
 
-    override suspend fun restoreHistory(messages: List<ChatMessage>): HistoryRestoreResult =
+    override suspend fun restoreHistory(
+        messages: List<ChatMessage>,
+        priorSummary: String?,
+    ): HistoryRestoreResult =
         engineMutex.withLock {
             if (engine == null) return@withLock HistoryRestoreResult(0, 0)
 
@@ -459,6 +462,7 @@ class LlmEngineImpl(
                     systemPrompt = currentSystemInstruction,
                     messages = messages,
                     maxTokens = currentMaxTokens ?: 0,
+                    priorSummary = priorSummary,
                 )
             if (plan.droppedMessageCount > 0) {
                 Timber.w(
@@ -469,21 +473,24 @@ class LlmEngineImpl(
                     currentMaxTokens ?: 0,
                 )
             }
-            if (plan.messages.isEmpty()) {
+            if (plan.messages.isEmpty() && priorSummary.isNullOrBlank()) {
                 return@withLock HistoryRestoreResult(0, plan.droppedMessageCount)
             }
 
-            return@withLock restoreWithFallback(plan)
+            return@withLock restoreWithFallback(plan, priorSummary)
         }
 
     /**
      * Seeds the conversation with [plan], retrying on a new backend when the current one fails.
      * Must be called while holding [engineMutex].
      */
-    private suspend fun restoreWithFallback(plan: HistoryRestorePlan): HistoryRestoreResult {
+    private suspend fun restoreWithFallback(
+        plan: HistoryRestorePlan,
+        priorSummary: String? = null,
+    ): HistoryRestoreResult {
         while (true) {
             try {
-                executeRestoreHistory(plan.messages, plan.droppedMessageCount)
+                executeRestoreHistory(plan.messages, plan.droppedMessageCount, priorSummary)
                 // Side effect only: a transient failure must not clear the last known value.
                 readTokenCountLocked()
                 return HistoryRestoreResult(plan.messages.size, plan.droppedMessageCount)
@@ -507,21 +514,28 @@ class LlmEngineImpl(
     private suspend fun executeRestoreHistory(
         priorMessages: List<ChatMessage>,
         droppedMessageCount: Int,
+        priorSummary: String? = null,
     ) {
         val conv = conversation ?: return
-        executeRestoreHistoryOnConversation(priorMessages, droppedMessageCount, conv)
+        executeRestoreHistoryOnConversation(priorMessages, droppedMessageCount, conv, priorSummary)
     }
 
     private suspend fun executeRestoreHistoryOnConversation(
         priorMessages: List<ChatMessage>,
         droppedMessageCount: Int,
         conv: InferenceConversation,
+        priorSummary: String? = null,
     ) {
         Timber.d("LlmEngineImpl: Restoring ${priorMessages.size} prior messages to conversation context")
 
         val contextPrompt =
             buildString {
                 append(HistoryBudgeter.RESTORE_HEADER)
+                if (!priorSummary.isNullOrBlank()) {
+                    append(HistoryBudgeter.SUMMARY_HEADER)
+                    append(priorSummary.trim())
+                    append("\n\n")
+                }
                 if (droppedMessageCount > 0) {
                     append(HistoryBudgeter.omittedLine(droppedMessageCount))
                 }

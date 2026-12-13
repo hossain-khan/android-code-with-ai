@@ -28,6 +28,8 @@ import dev.hossain.codematex.data.repository.ModelConfigStore
 import dev.hossain.codematex.data.repository.ModelRepository
 import dev.hossain.codematex.data.repository.UserPreferencesStore
 import dev.hossain.codematex.data.repository.testModel
+import dev.hossain.codematex.domain.compaction.CompactionOutcome
+import dev.hossain.codematex.domain.compaction.SummarizationContextCompactor
 import dev.hossain.codematex.ui.screens.aimodels.ModelPickerScreen
 import dev.hossain.codematex.ui.screens.lessons.ChapterScreen
 import kotlinx.coroutines.CancellationException
@@ -1302,6 +1304,94 @@ class ChatPresenterTest {
                 val lastMsg = state.messages.last() as ChatMessage.Agent
                 assertThat(lastMsg.isStreaming).isFalse()
                 assertThat(lastMsg.content).isEqualTo("Interrupted response")
+            }
+        }
+
+    @Test
+    fun `given auto-compaction summarizes after Done - appends system divider and persists metadata`() =
+        runTest {
+            val model = testModel(id = "litert-community/gemma-4-E2B-it-litert-lm", downloadStatus = DownloadStatus.DOWNLOADED)
+            val fakeModelRepo =
+                FakeModelRepository(
+                    availableModels = listOf(model),
+                    selectedModel = model,
+                )
+            val sessionRepo = FakeChatSessionRepository()
+            val fakeOrchestrator =
+                FakeChatInferenceOrchestrator().apply {
+                    messageEvents = listOf(ChatInferenceEvent.Token("Answer"), ChatInferenceEvent.Done)
+                    compactionOutcome =
+                        CompactionOutcome.Summarized(
+                            summary = "Summary of early turns",
+                            compactedAfterMessageId = "u1",
+                            retainedMessageCount = 2,
+                            droppedMessageCount = 2,
+                        )
+                }
+
+            val presenter =
+                createPresenter(
+                    navigator = FakeNavigator(ChatScreen(CodingTopic.KOTLIN)),
+                    screen = ChatScreen(CodingTopic.KOTLIN),
+                    modelRepository = fakeModelRepo,
+                    sessionRepository = sessionRepo,
+                    chatInferenceOrchestrator = fakeOrchestrator,
+                )
+
+            presenter.test {
+                val initialState = expectMostRecentItem() as ChatScreen.State.Active
+                initialState.eventSink(ChatScreen.Event.SendMessage("Hello"))
+
+                val finalState = expectMostRecentItem() as ChatScreen.State.Active
+                assertThat(finalState.isPreparing).isFalse()
+                assertThat(finalState.isGenerating).isFalse()
+                assertThat(fakeOrchestrator.compactionCalls).isEqualTo(1)
+                val lastMessage = finalState.messages.last() as ChatMessage.System
+                assertThat(lastMessage.info).isEqualTo(SummarizationContextCompactor.COMPACTION_DIVIDER_TEXT)
+                assertThat(sessionRepo.savedCompactionMetadata.last())
+                    .isEqualTo("Summary of early turns" to "u1")
+            }
+        }
+
+    @Test
+    fun `given compaction is running - isPreparing is true and SendMessage is ignored`() =
+        runTest {
+            val model = testModel(id = "litert-community/gemma-4-E2B-it-litert-lm", downloadStatus = DownloadStatus.DOWNLOADED)
+            val fakeModelRepo =
+                FakeModelRepository(
+                    availableModels = listOf(model),
+                    selectedModel = model,
+                )
+            val compactionGate = kotlinx.coroutines.CompletableDeferred<Unit>()
+            val fakeOrchestrator =
+                FakeChatInferenceOrchestrator().apply {
+                    messageEvents = listOf(ChatInferenceEvent.Token("Answer"), ChatInferenceEvent.Done)
+                    onCompact = { compactionGate.await() }
+                }
+
+            val presenter =
+                createPresenter(
+                    navigator = FakeNavigator(ChatScreen(CodingTopic.KOTLIN)),
+                    screen = ChatScreen(CodingTopic.KOTLIN),
+                    modelRepository = fakeModelRepo,
+                    sessionRepository = FakeChatSessionRepository(),
+                    chatInferenceOrchestrator = fakeOrchestrator,
+                )
+
+            presenter.test {
+                val initialState = expectMostRecentItem() as ChatScreen.State.Active
+                initialState.eventSink(ChatScreen.Event.SendMessage("First question"))
+
+                val preparingState = expectMostRecentItem() as ChatScreen.State.Active
+                assertThat(preparingState.isPreparing).isTrue()
+
+                // Attempt to send while compaction is in progress; should be ignored.
+                preparingState.eventSink(ChatScreen.Event.SendMessage("Blocked question"))
+                assertThat(fakeOrchestrator.sendMessageInputs).containsExactly("First question")
+
+                compactionGate.complete(Unit)
+                val settledState = expectMostRecentItem() as ChatScreen.State.Active
+                assertThat(settledState.isPreparing).isFalse()
             }
         }
 }

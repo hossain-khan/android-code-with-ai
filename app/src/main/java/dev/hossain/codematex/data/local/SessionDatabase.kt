@@ -7,7 +7,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [SessionEntity::class, MessageEntity::class, LessonProgressEntity::class],
-    version = 4,
+    version = 5,
     exportSchema = true,
 )
 abstract class SessionDatabase : RoomDatabase() {
@@ -85,6 +85,19 @@ abstract class SessionDatabase : RoomDatabase() {
                         )
                         """.trimIndent(),
                     )
+                }
+            }
+
+        /**
+         * Migration from version 4 to 5: adds [SessionEntity.compactedSummary] and
+         * [SessionEntity.compactedAfterMessageId] so reopened sessions restore from the latest
+         * compaction summary plus subsequent turns instead of the full raw history.
+         */
+        val MIGRATION_4_5 =
+            object : Migration(4, 5) {
+                override fun migrate(db: SupportSQLiteDatabase) {
+                    db.execSQL("ALTER TABLE sessions ADD COLUMN compactedSummary TEXT DEFAULT NULL")
+                    db.execSQL("ALTER TABLE sessions ADD COLUMN compactedAfterMessageId TEXT DEFAULT NULL")
                 }
             }
     }
