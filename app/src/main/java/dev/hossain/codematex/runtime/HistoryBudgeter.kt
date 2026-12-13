@@ -2,6 +2,7 @@ package dev.hossain.codematex.runtime
 
 import dev.hossain.codematex.data.model.ChatMessage
 import dev.hossain.codematex.util.TokenEstimator
+import timber.log.Timber
 
 /**
  * Result of selecting which history messages can be seeded into a fresh conversation.
@@ -209,7 +210,11 @@ object HistoryBudgeter {
     ): List<ChatMessage> {
         if (afterMessageId.isNullOrBlank()) return messages
         val index = messages.indexOfLast { it.id == afterMessageId }
-        return if (index >= 0) messages.drop(index + 1) else messages
+        if (index < 0) {
+            Timber.w("HistoryBudgeter: Boundary message id '%s' not found; falling back to full history", afterMessageId)
+            return messages
+        }
+        return messages.drop(index + 1)
     }
 
     private fun estimateRestoreOverhead(

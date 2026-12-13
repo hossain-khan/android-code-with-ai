@@ -222,4 +222,29 @@ class SummarizationContextCompactorTest {
             assertThat(outcome).isInstanceOf(CompactionOutcome.Failed::class.java)
             assertThat(fakeEngine.needsHistoryRestoration()).isTrue()
         }
+
+    @Test
+    fun `second compaction slices retain candidates after previous boundary`() =
+        runTest {
+            val fakeEngine =
+                FakeLlmEngine().apply {
+                    isInitializedValue = true
+                    maxContextTokensValue = 4000
+                    currentTokenCountValue = 3200
+                    responseTokens = listOf("Updated summary")
+                }
+            val compactor = SummarizationContextCompactor(fakeEngine)
+
+            val outcome =
+                compactor.compactIfNeeded(
+                    messages = sampleMessages,
+                    systemInstruction = "System",
+                    modelConfig = ModelConfig(),
+                    priorSummary = "First summary",
+                    compactedAfterMessageId = "a1",
+                ) as CompactionOutcome.Summarized
+
+            assertThat(fakeEngine.restoredMessages.single().map { it.id }).containsExactly("u2", "a2", "u3", "a3").inOrder()
+            assertThat(outcome.compactedAfterMessageId).isEqualTo("a1")
+        }
 }

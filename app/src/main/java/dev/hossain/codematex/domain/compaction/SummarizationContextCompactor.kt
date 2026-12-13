@@ -91,16 +91,22 @@ class SummarizationContextCompactor(
                 )
             }
 
+            val candidates = HistoryBudgeter.messagesAfter(messages, compactedAfterMessageId)
             val retainPlan =
                 HistoryBudgeter.selectForRestore(
                     systemPrompt = systemInstruction,
-                    messages = messages,
+                    messages = candidates,
                     maxTokens = maxTokens,
                     budgetRatio = RETAIN_BUDGET_RATIO,
                     priorSummary = summary,
                 )
             val conversationMessages = messages.filter { it is ChatMessage.User || it is ChatMessage.Agent }
-            val newCompactedAfterMessageId = resolveCompactedBoundaryId(conversationMessages, retainPlan.messages)
+            val newCompactedAfterMessageId =
+                resolveCompactedBoundaryId(
+                    conversationMessages = conversationMessages,
+                    retainedMessages = retainPlan.messages,
+                    previousBoundaryId = compactedAfterMessageId,
+                )
 
             return@withLock try {
                 llmEngine.resetConversation(systemInstruction, modelConfig)
@@ -165,6 +171,7 @@ class SummarizationContextCompactor(
     private fun resolveCompactedBoundaryId(
         conversationMessages: List<ChatMessage>,
         retainedMessages: List<ChatMessage>,
+        previousBoundaryId: String?,
     ): String? {
         if (retainedMessages.isEmpty()) return conversationMessages.lastOrNull()?.id
         val firstRetainedId = retainedMessages.first().id
@@ -172,7 +179,7 @@ class SummarizationContextCompactor(
         return if (firstRetainedIndex > 0) {
             conversationMessages[firstRetainedIndex - 1].id
         } else {
-            null
+            previousBoundaryId
         }
     }
 

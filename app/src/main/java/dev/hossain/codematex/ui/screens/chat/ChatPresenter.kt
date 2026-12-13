@@ -431,6 +431,7 @@ class ChatPresenter(
                                         }
                                     }
                                 } catch (e: CancellationException) {
+                                    turnCompletedNormally = false
                                     if (isGenerating) {
                                         isGenerating = false
                                         chatInferenceOrchestrator.stop()
@@ -443,6 +444,7 @@ class ChatPresenter(
                                     }
                                     throw e
                                 } catch (e: Throwable) {
+                                    turnCompletedNormally = false
                                     Timber.e(
                                         e,
                                         "ChatPresenter: Inference failed after ${throughputTracker.currentTokenCount} tokens",

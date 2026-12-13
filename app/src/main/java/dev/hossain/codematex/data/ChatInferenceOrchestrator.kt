@@ -303,7 +303,17 @@ class DefaultChatInferenceOrchestrator(
                     rawMessages
                 }
 
-            val persistedSession = sessionId?.let { sessionRepository.getSession(it) }
+            val persistedSession =
+                sessionId?.let { id ->
+                    try {
+                        sessionRepository.getSession(id)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Timber.w(e, "ChatInferenceOrchestrator: Failed to load compaction metadata for session '%s'", id)
+                        null
+                    }
+                }
             val isReinitializingUnsavedChat = sessionId == null && existingMessages.isNotEmpty() && activeSessionId == null
             val sessionCompactedSummary =
                 if (isReinitializingUnsavedChat) activeCompactedSummary else persistedSession?.compactedSummary
