@@ -1,0 +1,4 @@
+What's New in CodeMateX 1.37.0:
+• Infinite Long Chats: Automatic context compaction summarizes older turns near the context limit, with a real token-count gauge (#536, #537).
+• Clearer Model Downloads: Distinct paused, failed, and cancelled states with smoother list updates (#539).
+• Pixel GPU & Storage Fixes: Enabled Pixel 6/7 GPU OpenCL support, internal storage on Pixel 10/11, and LiteRT-LM 0.20.1 (#532, #533, #544).
