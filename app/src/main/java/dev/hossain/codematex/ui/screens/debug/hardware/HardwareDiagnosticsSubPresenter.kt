@@ -6,6 +6,7 @@ import androidx.compose.runtime.remember
 import com.slack.circuit.subcircuit.SubCircuitInject
 import com.slack.circuit.subcircuit.SubPresenter
 import dev.hossain.codematex.BuildConfig
+import dev.hossain.codematex.data.repository.ModelFileStorage
 import dev.hossain.codematex.system.DebugMemoryProvider
 import dev.hossain.codematex.system.DeviceMemoryProvider
 import dev.hossain.codematex.system.HardwareEligibilityChecker
@@ -21,6 +22,7 @@ class HardwareDiagnosticsSubPresenter internal constructor(
     private val hardwareEligibilityChecker: HardwareEligibilityChecker,
     private val deviceMemoryProvider: DeviceMemoryProvider,
     private val debugMemoryProvider: DebugMemoryProvider,
+    private val modelFileStorage: ModelFileStorage,
     private val isDevMode: () -> Boolean = { BuildConfig.DEV_MODE },
 ) : SubPresenter<HardwareDiagnosticsOuterEvent, HardwareDiagnosticsSubState> {
     @AssistedInject
@@ -29,11 +31,13 @@ class HardwareDiagnosticsSubPresenter internal constructor(
         hardwareEligibilityChecker: HardwareEligibilityChecker,
         deviceMemoryProvider: DeviceMemoryProvider,
         debugMemoryProvider: DebugMemoryProvider,
+        modelFileStorage: ModelFileStorage,
     ) : this(
         screen = screen,
         hardwareEligibilityChecker = hardwareEligibilityChecker,
         deviceMemoryProvider = deviceMemoryProvider,
         debugMemoryProvider = debugMemoryProvider,
+        modelFileStorage = modelFileStorage,
         isDevMode = { BuildConfig.DEV_MODE },
     )
 
@@ -51,6 +55,7 @@ class HardwareDiagnosticsSubPresenter internal constructor(
                     "GPU Acceleration" to "OpenCL / Vulkan",
                     "NPU Acceleration" to "Qualcomm Hexagon / NNAPI",
                     "CPU Fallback" to "XNNPACK SIMD (FP32/FP16)",
+                    "Model Storage" to modelFileStorage.getModelsDir().absolutePath,
                     "Dev Mode Bypass" to
                         if (devModeActive) {
                             "Active (Bypassing RAM checks)"
