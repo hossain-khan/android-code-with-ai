@@ -112,6 +112,17 @@ class HistoryBudgeterTest {
     }
 
     @Test
+    fun `leading assistant message is dropped even when the history fits the budget`() {
+        val messages = listOf(agent("Welcome!"), user("hi"), agent("hello"))
+
+        val plan = HistoryBudgeter.selectForRestore(systemPrompt = null, messages = messages, maxTokens = 8192)
+
+        assertThat(plan.messages).containsExactly(messages[1], messages[2]).inOrder()
+        assertThat(plan.droppedMessageCount).isEqualTo(1)
+        assertThat(plan.truncatedNewestMessage).isFalse()
+    }
+
+    @Test
     fun `omitted line reports the dropped count`() {
         assertThat(HistoryBudgeter.omittedLine(7)).isEqualTo("(7 earlier messages omitted)\n\n")
     }

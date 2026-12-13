@@ -61,7 +61,15 @@ object HistoryBudgeter {
     ): HistoryRestorePlan {
         val conversation = messages.filter { it is ChatMessage.User || it is ChatMessage.Agent }
         if (conversation.isEmpty()) return HistoryRestorePlan(emptyList(), 0)
+        // Unknown context window: budgeting is disabled, so keep the legacy full-history behavior.
         if (maxTokens <= 0) return HistoryRestorePlan(conversation, 0)
+
+        // Group before the fit check so the pairing rule applies to both paths. A leading assistant
+        // message has no question to pair with and is dropped even when everything fits.
+        val units = groupIntoUnits(conversation)
+        val pairedMessages = units.flatten()
+        val orphanedCount = conversation.size - pairedMessages.size
+        if (units.isEmpty()) return HistoryRestorePlan(emptyList(), conversation.size)
 
         val budget = (maxTokens * budgetRatio).toInt()
         // Reserve the omitted line against the full history size. That is an upper bound, so the
@@ -70,13 +78,10 @@ object HistoryBudgeter {
             estimateRestoreOverhead(systemPrompt = systemPrompt) +
                 TokenEstimator.estimateTokens(OMITTED_LINE_TEMPLATE.format(conversation.size))
 
-        val totalTokens = overheadTokens + conversation.sumOf { estimateMessageTokens(it) }
+        val totalTokens = overheadTokens + pairedMessages.sumOf { estimateMessageTokens(it) }
         if (totalTokens <= budget) {
-            return HistoryRestorePlan(conversation, 0)
+            return HistoryRestorePlan(pairedMessages, orphanedCount)
         }
-
-        val units = groupIntoUnits(conversation)
-        if (units.isEmpty()) return HistoryRestorePlan(emptyList(), conversation.size)
 
         val kept = ArrayDeque<List<ChatMessage>>()
         var usedTokens = overheadTokens
@@ -197,7 +202,7 @@ object HistoryBudgeter {
             TokenEstimator.estimateTokens(RESTORE_FOOTER) +
             TokenEstimator.estimateTokens(systemPrompt ?: "")
 
-    internal fun estimateMessageTokens(message: ChatMessage): Int =
+    private fun estimateMessageTokens(message: ChatMessage): Int =
         rolePrefixTokens(message) + TokenEstimator.estimateTokens(contentOf(message))
 
     private fun contentOf(message: ChatMessage): String =
