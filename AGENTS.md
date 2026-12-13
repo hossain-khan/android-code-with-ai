@@ -169,6 +169,13 @@ CodeMateX integrates Slack Circuit's `SharedElementTransitionScope` (`com.slack.
 - **Scroll State Preservation**: Hoist `LazyGridState` and `LazyListState` using `rememberSaveable` across adaptive layout branches so the user's scroll anchor is retained during rotation, split-screen resize, or device folding/unfolding.
 - **Inference Lifecycle Retention**: Ongoing AI inference loops, token streaming flows, and transient dialogs must remain active and retained across Activity recreation. Presenters decouple screen-level initialization keys from transient generation states.
 
+### J. Guided Courses & Source Attribution Badges
+- **Official & Community Course Attribution**: Whenever adding a bundled course imported from an official vendor documentation repo (e.g. JetBrains `kotlin-web-site`, `rust-lang/rust-by-example`) or a community repo (e.g. `mmcgrana/gobyexample`), populate `source = CourseSource(label, sourceUrl, isOfficial)` on `LearningCourse` (and in its generator script under `tools/`). `CourseSourceBadge` automatically renders on `CourseCard` and `CourseProgressHeader` and opens the upstream repo on tap. Leave `source = null` for custom-authored Foundations courses, and verify the metadata in `CourseContentTest`. See [`docs/ADDING_COURSES.md`](docs/ADDING_COURSES.md).
+
+### K. Model Config Defaults & Instrumentation Testing (`androidTest`)
+- **Model-Aware `ModelConfig` Defaults**: Always pass `ModelConfig.defaultFor(model.contextWindow)` explicitly when calling `ModelConfigStore.getConfig` / `getConfigFlow` (and load it before exposing `ModelConfigBottomSheet`) so larger models (e.g. Gemma 4 E2B at 8192 tokens) are not silently capped at 2048 tokens.
+- **When to Add `androidTest` (Gradle Managed Device)**: Whenever adding or modifying Room migrations/DAOs, WorkManager workers, DataStore persistence, or core Android navigation/UI flows that require real Android framework behavior, add focused offline-first tests under `app/src/androidTest/` (never depend on downloading multi-GB LLM weights). Run locally via `./gradlew pixel6Api35DebugAndroidTest`; CI executes this suite post-merge via [`.github/workflows/android-gmd-tests.yml`](.github/workflows/android-gmd-tests.yml).
+
 ---
 
 ## 6. Development Workflows & Commands
@@ -188,6 +195,10 @@ CodeMateX integrates Slack Circuit's `SharedElementTransitionScope` (`com.slack.
 * **Run Lint and Formatting Checks**:
   ```bash
   ./gradlew check
+  ```
+* **Run Instrumentation Tests (Gradle Managed Device `pixel6Api35`)**:
+  ```bash
+  ./gradlew pixel6Api35DebugAndroidTest
   ```
 
 ---
