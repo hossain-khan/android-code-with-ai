@@ -1,0 +1,4 @@
+What's New in CodeMateX 1.38.0:
+• Upgraded On-Device AI & UI: Updated LiteRT-LM to 0.21.0, Markdown Renderer to 0.47.0, and Compose Highlight to 0.42.0 (#570).
+• Play Console SDK Fix: Upgraded transitive Fragment dependency to 1.9.2 to resolve Play Console SDK warnings (#569, #570).
+• Stability & Tooling: Updated AndroidX Core KTX (1.20.0), Activity Compose (1.13.1), KSP (2.3.16), and compileSdk 37.2.
