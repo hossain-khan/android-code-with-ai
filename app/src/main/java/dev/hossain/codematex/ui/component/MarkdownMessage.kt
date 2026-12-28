@@ -24,6 +24,7 @@ import dev.hossain.highlight.engine.HighlightLanguage
 import dev.hossain.highlight.ui.CodeBlockStyle
 import dev.hossain.highlight.ui.ExperimentalHighlightApi
 import dev.hossain.highlight.ui.HighlightThemeProvider
+import dev.hossain.highlight.ui.LineNumberStyle
 import dev.hossain.highlight.ui.StreamingSyntaxHighlightedCode
 import dev.hossain.highlight.ui.SyntaxHighlightedCodeDefaults
 import dev.hossain.highlight.ui.rememberTomorrowLightTheme
@@ -118,7 +119,6 @@ private fun ChatMarkdownCodeBlock(
     StreamingSyntaxHighlightedCode(
         code = code,
         language = "text",
-        showLineNumbers = false,
         style = effectiveStyle,
         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
     )
@@ -145,8 +145,9 @@ private fun ChatMarkdownCodeFence(
         }
 
     val effectiveStyle =
-        remember(baseStyle, settings.fontSize) {
+        remember(baseStyle, settings.fontSize, settings.showLineNumbers) {
             baseStyle.copy(
+                lineNumbers = if (settings.showLineNumbers) LineNumberStyle.Default else null,
                 textStyle =
                     baseStyle.textStyle.copy(
                         fontSize = settings.fontSize.sizeSp.sp,
@@ -160,7 +161,6 @@ private fun ChatMarkdownCodeFence(
     StreamingSyntaxHighlightedCode(
         code = code,
         language = resolvedLanguage,
-        showLineNumbers = settings.showLineNumbers,
         style = effectiveStyle,
         languageLabel =
             if (settings.showLanguageLabel && resolvedLanguage.isNotBlank()) {

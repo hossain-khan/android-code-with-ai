@@ -80,6 +80,7 @@ import dev.hossain.highlight.engine.HljsSelectors
 import dev.hossain.highlight.ui.CodeBlockStyle
 import dev.hossain.highlight.ui.ExperimentalHighlightApi
 import dev.hossain.highlight.ui.HighlightThemeProvider
+import dev.hossain.highlight.ui.LineNumberStyle
 import dev.hossain.highlight.ui.StreamingSyntaxHighlightedCode
 import dev.hossain.highlight.ui.SyntaxHighlightedCodeDefaults
 import dev.zacsweers.metro.AppScope
@@ -115,8 +116,9 @@ private fun CodeBlockSettingsContent(
         }
 
     val effectiveStyle =
-        remember(baseStyle, state.settings.fontSize) {
+        remember(baseStyle, state.settings.fontSize, state.settings.showLineNumbers) {
             baseStyle.copy(
+                lineNumbers = if (state.settings.showLineNumbers) LineNumberStyle.Default else null,
                 textStyle =
                     baseStyle.textStyle.copy(
                         fontSize = state.settings.fontSize.sizeSp.sp,
@@ -354,7 +356,6 @@ private fun LivePreviewCard(
                 StreamingSyntaxHighlightedCode(
                     code = code,
                     language = "typescript",
-                    showLineNumbers = settings.showLineNumbers,
                     style = effectiveStyle,
                     languageLabel =
                         if (settings.showLanguageLabel) {

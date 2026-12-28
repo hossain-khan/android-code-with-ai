@@ -126,7 +126,13 @@ class DefaultInferenceConversation internal constructor(
     private var hasLoggedTokenCountFailure = false
 
     constructor(conversation: Conversation) : this(
-        sendAction = { input, callback -> conversation.sendMessageAsync(input, callback) },
+        sendAction = { input, callback ->
+            // LiteRT-LM 0.21.0 deprecates sendMessageAsync in favor of sendMessageStream.
+            // Kept for now to preserve existing MessageCallback retention (JNI GC race guard)
+            // and InferenceConversation contract; migrate in a dedicated refactor.
+            @Suppress("DEPRECATION")
+            conversation.sendMessageAsync(input, callback)
+        },
         cancelAction = { conversation.cancelProcess() },
         closeAction = { conversation.close() },
         tokenCountAction = { conversation.getTokenCount() },
