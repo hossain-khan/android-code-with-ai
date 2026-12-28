@@ -97,6 +97,7 @@ import dev.hossain.codematex.ui.theme.TopicVisualInfo
 import dev.hossain.codematex.ui.theme.visualInfo
 import dev.hossain.highlight.ui.CodeBlockStyle
 import dev.hossain.highlight.ui.ExperimentalHighlightApi
+import dev.hossain.highlight.ui.LineNumberStyle
 import dev.hossain.highlight.ui.SyntaxHighlightedCode
 import dev.hossain.highlight.ui.SyntaxHighlightedCodeDefaults
 import dev.zacsweers.metro.AppScope
@@ -555,8 +556,9 @@ private fun LessonBlockContent(
             CodeBlockStyle.Default
         }
     val effectiveStyle =
-        remember(baseStyle, settings.fontSize) {
+        remember(baseStyle, settings.fontSize, settings.showLineNumbers) {
             baseStyle.copy(
+                lineNumbers = if (settings.showLineNumbers) LineNumberStyle.Default else null,
                 textStyle =
                     baseStyle.textStyle.copy(
                         fontSize = settings.fontSize.sizeSp.sp,
@@ -588,7 +590,6 @@ private fun LessonBlockContent(
                 SyntaxHighlightedCode(
                     code = block.code,
                     language = resolvedLanguage,
-                    showLineNumbers = settings.showLineNumbers,
                     style = effectiveStyle,
                     languageLabel =
                         if (settings.showLanguageLabel && resolvedLanguage.isNotBlank()) {
