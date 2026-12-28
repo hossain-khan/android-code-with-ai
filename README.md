@@ -31,10 +31,10 @@ An **on-device AI coding tutor** for Android. Chat privately with locally-execut
 | **UI & Layout** | **Jetpack Compose + Material 3 Expressive** | Modern declarative UI with adaptive multi-pane window sizing |
 | **Architecture** | **Slack Circuit** | MVI-based Presenter/UI pattern with unidirectional data flow |
 | **Dependency Injection** | **Metro** | KSP-based compile-time dependency injection |
-| **Inference Runtime** | **Google LiteRT-LM (0.20.1)** | High-performance edge AI model runtime |
+| **Inference Runtime** | **Google LiteRT-LM (0.21.0)** | High-performance edge AI model runtime |
 | **Code Runner** | **Cloudflare Workers + Kotlin Playground** | Edge proxy microservice executing sandboxed interactive code |
-| **Syntax Highlighting** | **compose-highlight (0.39.0)** | Native Compose Highlight.js engine for streaming & static code blocks |
-| **Markdown Rendering** | **multiplatform-markdown-renderer (0.45.0)** | Material 3 Markdown parsing with custom component interception |
+| **Syntax Highlighting** | **compose-highlight (0.42.0)** | Native Compose Highlight.js engine for streaming & static code blocks |
+| **Markdown Rendering** | **multiplatform-markdown-renderer (0.47.0)** | Material 3 Markdown parsing with custom component interception |
 | **Persistence** | **Room Database** | Type-safe SQLite persistence for sessions, messages, and course progress |
 | **Background Processing** | **AndroidX WorkManager** | Foreground downloads with progress, pause/retry, and failure notifications |
 | **Permissions** | **Accompanist Permissions** | Contextual runtime permissions for notification alerts |
@@ -47,8 +47,8 @@ An **on-device AI coding tutor** for Android. Chat privately with locally-execut
 
 ### Prerequisites
 - Android Studio Ladybug / Meerkat or later
-- JDK 17+
-- Android SDK 37 (Target), min SDK 28
+- JDK 25 (required by Gradle daemon toolchain and LiteRT-LM `0.20.0+` bytecode)
+- Android SDK 37.2 (Compile), 37 (Target), min SDK 28
 
 ### Build & Run
 
